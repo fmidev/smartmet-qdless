@@ -215,7 +215,8 @@ std::vector<std::uint8_t> readByteBand(
   CPLErr err = b->RasterIO(GF_Read, 0, 0, static_cast<int>(nx), static_cast<int>(ny),
                            dst.data(), static_cast<int>(nx), static_cast<int>(ny),
                            GDT_Byte, 0, 0);
-  if (err != CE_None) throw std::runtime_error("RasterIO failed: " + filename);
+  if (err != CE_None)
+    throw std::runtime_error("RasterIO failed: " + filename + ": " + CPLGetLastErrorMsg());
   return dst;
 }
 
@@ -295,7 +296,8 @@ ImageSource::ImageSource(const std::string& filename) : itsFilename(filename)
 
   GDALAllRegister();
   auto* ds = static_cast<GDALDataset*>(GDALOpen(filename.c_str(), GA_ReadOnly));
-  if (!ds) throw std::runtime_error("GDAL failed to open: " + filename);
+  if (!ds)
+    throw std::runtime_error("GDAL failed to open: " + filename + ": " + CPLGetLastErrorMsg());
   struct Guard
   {
     GDALDataset* p;

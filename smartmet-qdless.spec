@@ -2,7 +2,7 @@
 %define RPMNAME smartmet-%{BINNAME}
 Summary: Interactive UTF-8 terminal viewer for SmartMet querydata
 Name: %{RPMNAME}
-Version: 26.11.25
+Version: 26.11.30
 Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Tools
@@ -113,6 +113,9 @@ make %{_smp_mflags}
 %{_datadir}/smartmet/qdless/cmu/*.bvh
 
 %changelog
+* Mon Nov 30 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.11.30-1.fmi
+- GDAL error messages are now included in the exceptions thrown when a GDAL call fails
+
 * Wed Nov 25 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.11.25-1.fmi
 - Built-in fallback ramp is now a continuous gradient over the visible area of the current time step
 - Fixed the built-in ramp leaving the data minimum and maximum uncoloured

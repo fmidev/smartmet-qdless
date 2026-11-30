@@ -26,6 +26,7 @@
 #include <array>
 #include <cctype>
 #include <cmath>
+#include <cpl_error.h>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -711,7 +712,8 @@ App::App(Options opts) : itsOpts(std::move(opts))
     auto* ds = static_cast<GDALDataset*>(
         GDALOpenEx(opener.c_str(), GDAL_OF_VECTOR | GDAL_OF_READONLY, nullptr, nullptr, nullptr));
     if (ds == nullptr)
-      throw std::runtime_error("PostGIS connection failed: " + itsOpts.pgConn);
+      throw std::runtime_error("PostGIS connection failed: " + itsOpts.pgConn + ": " +
+                               CPLGetLastErrorMsg());
     itsPgDataset = ds;
     itsPanels.resize(1);
     if (!itsOpts.pgTable.empty())
@@ -2764,7 +2766,7 @@ std::string App::exportPng(std::string& err) const
   GDALDataset* mem = memDrv->Create("", width, height, 3, GDT_Byte, nullptr);
   if (mem == nullptr)
   {
-    err = "GDAL MEM Create failed";
+    err = std::string("GDAL MEM Create failed: ") + CPLGetLastErrorMsg();
     return {};
   }
   // Dataset-level RasterIO with explicit pixel/line/band spacing
@@ -2790,7 +2792,7 @@ std::string App::exportPng(std::string& err) const
   if (cerr != CE_None)
   {
     GDALClose(mem);
-    err = "GDAL RasterIO write failed";
+    err = std::string("GDAL RasterIO write failed: ") + CPLGetLastErrorMsg();
     return {};
   }
   try
@@ -2799,7 +2801,7 @@ std::string App::exportPng(std::string& err) const
     GDALClose(mem);
     if (png == nullptr)
     {
-      err = "GDAL PNG CreateCopy failed";
+      err = std::string("GDAL PNG CreateCopy failed: ") + CPLGetLastErrorMsg();
       return {};
     }
     GDALClose(png);

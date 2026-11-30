@@ -1,6 +1,7 @@
 #include "QdlessShapeSource.h"
 
 #include <cpl_conv.h>
+#include <cpl_error.h>
 #include <gdal_alg.h>
 #include <gdal_priv.h>
 #include <gis/SpatialReference.h>
@@ -102,7 +103,8 @@ ShapeSource::ShapeSource(const std::string& filename, Options opts)
   // good hygiene anyway).
   auto* ds = static_cast<GDALDataset*>(
       GDALOpenEx(filename.c_str(), GDAL_OF_VECTOR | GDAL_OF_READONLY, nullptr, nullptr, nullptr));
-  if (!ds) throw std::runtime_error("OGR failed to open: " + filename);
+  if (!ds)
+    throw std::runtime_error("OGR failed to open: " + filename + ": " + CPLGetLastErrorMsg());
   struct DsGuard
   {
     GDALDataset* p;
@@ -476,14 +478,16 @@ std::vector<std::uint16_t> ShapeSource::rasterise(std::size_t nx, std::size_t ny
   CSLDestroy(rasterOpts);
   for (auto* g : geoms) OGRGeometryFactory::destroyGeometry(g);
   if (err != CE_None)
-    throw std::runtime_error("ShapeSource::rasterise: GDALRasterizeGeometries failed");
+    throw std::runtime_error(std::string("ShapeSource::rasterise: GDALRasterizeGeometries failed: ") +
+                             CPLGetLastErrorMsg());
 
   err = mem->GetRasterBand(1)->RasterIO(GF_Read, 0, 0, static_cast<int>(nx),
                                         static_cast<int>(ny), out.data(),
                                         static_cast<int>(nx), static_cast<int>(ny),
                                         GDT_UInt16, 0, 0);
   if (err != CE_None)
-    throw std::runtime_error("ShapeSource::rasterise: read-back failed");
+    throw std::runtime_error(std::string("ShapeSource::rasterise: read-back failed: ") +
+                             CPLGetLastErrorMsg());
   return out;
 }
 

@@ -386,7 +386,8 @@ GdalRasterSource::GdalRasterSource(const std::string& filename) : itsFilename(fi
 {
   GDALAllRegister();
   auto* ds = static_cast<GDALDataset*>(GDALOpen(filename.c_str(), GA_ReadOnly));
-  if (!ds) throw std::runtime_error("GDAL failed to open: " + filename);
+  if (!ds)
+    throw std::runtime_error("GDAL failed to open: " + filename + ": " + CPLGetLastErrorMsg());
   struct Guard
   {
     GDALDataset* p;
@@ -500,7 +501,8 @@ GdalRasterSource::GdalRasterSource(const std::string& filename) : itsFilename(fi
   CPLErr err = band->RasterIO(GF_Read, 0, 0, static_cast<int>(itsNx), static_cast<int>(itsNy),
                               raw.data(), static_cast<int>(itsNx), static_cast<int>(itsNy),
                               GDT_Float32, 0, 0);
-  if (err != CE_None) throw std::runtime_error("RasterIO failed: " + filename);
+  if (err != CE_None)
+    throw std::runtime_error("RasterIO failed: " + filename + ": " + CPLGetLastErrorMsg());
 
   itsValues = scaledValues(raw, itsGain, itsOffset, itsHasNodata, itsNodata, itsHasUndetect, itsUndetect);
 }
