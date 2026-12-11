@@ -114,6 +114,7 @@ BOOST_AUTO_TEST_CASE(shm_transfer)
   munmap(mem, px.size());
   close(fd);
 
+  f.kitty.setShmPrefix("/qdless-test-");
   f.kitty.handleApc("Gf=32,s=4,v=4,a=T,t=s,q=2;" + b64(name));
   const auto* img = f.store.get(f.screen.at(0, 0).imageId);
   BOOST_REQUIRE(img != nullptr);
@@ -123,6 +124,57 @@ BOOST_AUTO_TEST_CASE(shm_transfer)
   errno = 0;
   BOOST_CHECK(shm_open(name.c_str(), O_RDONLY, 0) < 0);
   BOOST_CHECK_EQUAL(errno, ENOENT);
+}
+
+namespace
+{
+std::string makeShm(const std::string& name, std::size_t bytes)
+{
+  const int fd = shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+  BOOST_REQUIRE(fd >= 0);
+  BOOST_REQUIRE(ftruncate(fd, static_cast<off_t>(bytes)) == 0);
+  close(fd);
+  return name;
+}
+bool shmExists(const std::string& name)
+{
+  const int fd = shm_open(name.c_str(), O_RDONLY, 0);
+  if (fd < 0)
+    return false;
+  close(fd);
+  return true;
+}
+}  // namespace
+
+BOOST_AUTO_TEST_CASE(shm_foreign_name_untouched)
+{
+  // Only the child's own frame objects may be read and unlinked
+  Fixture f;
+  f.kitty.setShmPrefix("/qdless-test-" + std::to_string(getpid()) + "-");
+  const auto name = makeShm("/qdless-foreign-" + std::to_string(getpid()), 4 * 4 * 4);
+  f.kitty.handleApc("Gf=32,s=4,v=4,a=T,t=s,q=2;" + b64(name));
+  BOOST_CHECK_EQUAL(f.screen.at(0, 0).imageId, 0);
+  BOOST_CHECK(shmExists(name));
+  shm_unlink(name.c_str());
+}
+
+BOOST_AUTO_TEST_CASE(shm_rejected_command_unlinks)
+{
+  Fixture f;
+  const std::string prefix = "/qdless-test-" + std::to_string(getpid()) + "-";
+  f.kitty.setShmPrefix(prefix);
+  const auto name = makeShm(prefix + "1", 64);
+  f.kitty.handleApc("Gf=99,s=4,v=4,a=T,t=s,q=2;" + b64(name));
+  BOOST_CHECK(!shmExists(name));
+  shm_unlink(name.c_str());
+}
+
+BOOST_AUTO_TEST_CASE(huge_client_id_is_clamped)
+{
+  Fixture f;
+  f.kitty.handleApc("Gf=32,s=1,v=1,a=t,i=99999999999,q=2;" +
+                    b64(std::vector<unsigned char>{1, 2, 3, 255}));
+  BOOST_CHECK(f.store.get((1 << 30) - 1) != nullptr);
 }
 
 BOOST_AUTO_TEST_CASE(query_reply)

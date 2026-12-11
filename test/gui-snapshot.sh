@@ -139,6 +139,12 @@ else
 fi
 view_full_res globe-full-res -- "$QDLESS" --globe --globe-surface both "$DATA"
 
+# Zoomed in, the globe's limb / outline overlays must be drawn into the image,
+# not as braille glyphs punching holes in it.
+view_full_res globe-zoomed --keys plus,plus,plus,plus -- "$QDLESS" --globe --globe-surface both "$DATA"
+braille=$(sed -n 's/^braille-cells=//p' "$OUT/globe-zoomed.report")
+if [ "${braille:-x}" = 0 ]; then pass "globe-no-braille"; else fail "globe-no-braille" "braille-cells=${braille:-?}"; fi
+
 # The globe disc must be round. It is fitted to the map height, so its
 # width along the centre row (a thin band; text rows are far away) must
 # match the map height.
@@ -187,6 +193,31 @@ if command -v weston >/dev/null; then
   left=$(pgrep -f "^$QDLESS $DATA" | wc -l)
   [ "$left" -eq 0 ] && pass "window-close-kills-child" ||
     fail "window-close-kills-child" "$left qdless processes left"
+  # SIGTERM / SIGINT (Ctrl-C in the launching terminal) must clean up too
+  for sig in TERM INT; do
+    # exec, so that $! is qdless-gui itself and not a subshell
+    (exec env -u DISPLAY WAYLAND_DISPLAY=qdless-test GDK_BACKEND=wayland \
+      "$GUI" --size 800x500 -- "$QDLESS" "$DATA" >/dev/null 2>&1) &
+    gui_pid=$!
+    for _ in $(seq 50); do
+      ls /dev/shm 2>/dev/null | grep -q "^qdless-ptr-$gui_pid" && pgrep -P "$gui_pid" >/dev/null && break
+      sleep 0.1
+    done
+    sleep 1
+    kill -"$sig" "$gui_pid"
+    for _ in $(seq 50); do kill -0 "$gui_pid" 2>/dev/null || break; sleep 0.1; done
+    if kill -0 "$gui_pid" 2>/dev/null; then  # ignored the signal: fail, don't hang
+      kill -9 "$gui_pid"
+      sleep 0.5
+      pkill -9 -f "^$QDLESS $DATA"
+    fi
+    wait "$gui_pid" 2>/dev/null
+    left=$(pgrep -f "^$QDLESS $DATA" | wc -l)
+    ptr=$(ls /dev/shm 2>/dev/null | grep -c "^qdless-ptr-$gui_pid")
+    [ "$left" -eq 0 ] && [ "$ptr" -eq 0 ] && pass "window-sig$sig-cleans-up" ||
+      fail "window-sig$sig-cleans-up" "$left qdless left, $ptr pointer objects left"
+  done
+
   leftover=$(ls /dev/shm 2>/dev/null | grep -c '^qdless-')
   [ "$leftover" -eq 0 ] && pass "window-shm-no-leak" || fail "window-shm-no-leak" "$leftover left"
 

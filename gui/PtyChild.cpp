@@ -5,6 +5,7 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -14,6 +15,7 @@
 #include <fcntl.h>
 #include <pty.h>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <unistd.h>
 
@@ -59,15 +61,33 @@ PtyChild::PtyChild(const std::vector<std::string>& argv,
     args.push_back(const_cast<char*>(a.c_str()));
   args.push_back(nullptr);
 
+  // The child's environment: ours, with `env` overriding (setenv after
+  // fork is not async-signal-safe in a threaded GTK process)
+  std::vector<std::string> envStrings;
+  for (char** e = environ; *e != nullptr; ++e)
+  {
+    const std::string_view entry(*e);
+    const auto key = entry.substr(0, entry.find('='));
+    const bool overridden =
+        std::any_of(env.begin(), env.end(), [&](const auto& kv) { return kv.first == key; });
+    if (!overridden)
+      envStrings.emplace_back(entry);
+  }
+  for (const auto& [k, v] : env)
+    envStrings.push_back(k + "=" + v);
+  std::vector<char*> envp;
+  envp.reserve(envStrings.size() + 1);
+  for (auto& e : envStrings)
+    envp.push_back(e.data());
+  envp.push_back(nullptr);
+
   winsize ws = makeWinsize(rows, cols, pxW, pxH);
   const pid_t pid = forkpty(&itsFd, nullptr, nullptr, &ws);
   if (pid < 0)
     throw std::runtime_error(fmt::format("forkpty failed: {}", std::strerror(errno)));
   if (pid == 0)
   {
-    for (const auto& [k, v] : env)
-      ::setenv(k.c_str(), v.c_str(), 1);
-    ::execvp(args[0], args.data());
+    ::execvpe(args[0], args.data(), envp.data());
     ::_exit(127);
   }
   itsPid = pid;

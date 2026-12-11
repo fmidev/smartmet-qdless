@@ -3,6 +3,7 @@
 
 #include <boost/test/included/unit_test.hpp>
 
+#include <sys/stat.h>
 #include <cstdlib>
 #include <string>
 #include <unistd.h>
@@ -56,4 +57,24 @@ BOOST_AUTO_TEST_CASE(attach_from_environment)
   BOOST_REQUIRE(cell);
   BOOST_CHECK_CLOSE(cell->first, 1.5, 1e-9);
   ::unsetenv("QDLESS_GUI_POINTER");
+}
+
+BOOST_AUTO_TEST_CASE(stale_object_replaced_private)
+{
+  // A leftover object (e.g. 0666 from an earlier, killed run) is replaced by
+  // a fresh private one
+  const std::string name = "/qdless-ptr-test-stale-" + std::to_string(getpid());
+  const int fd = shm_open(name.c_str(), O_CREAT | O_RDWR, 0666);
+  BOOST_REQUIRE(fd >= 0);
+  fchmod(fd, 0666);
+  close(fd);
+  auto* p = createGuiPointer(name);
+  BOOST_REQUIRE(p != nullptr);
+  const int check = shm_open(name.c_str(), O_RDONLY, 0);
+  BOOST_REQUIRE(check >= 0);
+  struct stat st{};
+  BOOST_REQUIRE(fstat(check, &st) == 0);
+  close(check);
+  BOOST_CHECK_EQUAL(st.st_mode & 0777, 0600U);
+  destroyGuiPointer(p, name);
 }

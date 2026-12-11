@@ -8883,11 +8883,13 @@ void App::drawGlobe(const Layout& layout)
     // Always runs: even with every overlay off we still draw the crisp limb
     // circle so the Earth reads as a smooth disc over the chunky block fill.
     {
-      const int bW = subW;       // width is always 2 sub-columns per cell
-      const int bH = cellH * 4;  // braille packs 4 dot-rows per cell
+      // Braille packs 2x4 dots per cell. In graphics mode the dots are the
+      // raster's own pixels and are composited into it instead.
+      const int bW = subW;
+      const int bH = grid.pixels ? subH : cellH * 4;
       const double bcx0 = bW / 2.0;
       const double bcy0 = bH / 2.0;
-      const double yFine = 4.0 / subRows;  // same world unit -> finer row grid
+      const double yFine = grid.pixels ? 1.0 : 4.0 / subRows;  // finer row grid
       std::vector<unsigned char> dotMask(static_cast<std::size_t>(bW) * bH, 0);
       std::vector<Rgb> dotColor(static_cast<std::size_t>(bW) * bH, Rgb{0, 0, 0});
 
@@ -8897,7 +8899,7 @@ void App::drawGlobe(const Layout& layout)
           return;
         // Z-test against the disc's depth buffer at the nearest sub-pixel so
         // dots on the far side of the limb stay culled.
-        const int qy = by * subRows / 4;
+        const int qy = grid.pixels ? by : by * subRows / 4;
         const std::size_t qidx = static_cast<std::size_t>(qy) * subW + bx;
         if (depth >= zbuf[qidx])
           return;
@@ -9070,9 +9072,16 @@ void App::drawGlobe(const Layout& layout)
         }
       }
 
+      if (grid.pixels)
+      {
+        for (std::size_t k = 0; k < dotMask.size(); ++k)
+          if (dotMask[k] != 0U)
+            pixels[k] = dotColor[k];
+      }
+
       // Pack the dot grid into positioned braille glyphs; BG sampled from the
       // underlying quadrant pixel so the sphere shading shows through.
-      for (int cy = 0; cy < cellH; ++cy)
+      for (int cy = 0; cy < (grid.pixels ? 0 : cellH); ++cy)
         for (int cx = 0; cx < cellW; ++cx)
         {
           unsigned cellMask = 0;

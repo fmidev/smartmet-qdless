@@ -12,8 +12,8 @@
 #include <glib-unix.h>
 
 #include <chrono>
+#include <csignal>
 #include <cstdio>
-#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -31,7 +31,11 @@ std::string windowTitle(const std::vector<std::string>& child)
 {
   for (auto it = child.rbegin(); it != child.rend(); ++it)
     if (it + 1 != child.rend() && !it->empty() && (*it)[0] != '-')
-      return fmt::format("qdless — {}", std::filesystem::path(*it).filename().string());
+    {
+      // No std::filesystem: GCC 8 (RHEL 8) would need -lstdc++fs
+      const auto slash = it->find_last_of('/');
+      return fmt::format("qdless — {}", slash == std::string::npos ? *it : it->substr(slash + 1));
+    }
   return "qdless";
 }
 
@@ -71,8 +75,19 @@ class Window
     itsPointer = Qdless::createGuiPointer(itsPointerName);
     if (itsPointer != nullptr)
       env.emplace_back("QDLESS_GUI_POINTER", itsPointerName);
-    itsChild =
-        std::make_unique<PtyChild>(opts.child, env, rows, cols, itsMetrics.cellW, itsMetrics.cellH);
+    try
+    {
+      itsChild = std::make_unique<PtyChild>(
+          opts.child, env, rows, cols, itsMetrics.cellW, itsMetrics.cellH);
+    }
+    catch (...)
+    {
+      // ~Window does not run for a throwing constructor
+      Qdless::destroyGuiPointer(itsPointer, itsPointerName);
+      gtk_widget_destroy(itsWindow);
+      throw;
+    }
+    itsTerm->kitty.setShmPrefix(fmt::format("/qdless-{}-", itsChild->pid()));
 
     itsIoSource = g_unix_fd_add(itsChild->fd(), G_IO_IN, onChildOutput, this);
     itsTimer = g_timeout_add(50, onTick, this);
@@ -386,7 +401,19 @@ int runWindow(const WindowOptions& opts)
   if (gtk_init_check(nullptr, nullptr) == FALSE)
     throw std::runtime_error("cannot open a display");
   Window window(opts);
+  // Ctrl-C in the launching terminal, closing it, or kill: leave through
+  // gtk_main so ~Window stops the child and removes the shm objects
+  auto quit = [](gpointer) -> gboolean
+  {
+    gtk_main_quit();
+    return G_SOURCE_CONTINUE;
+  };
+  const guint sigSources[] = {g_unix_signal_add(SIGINT, quit, nullptr),
+                              g_unix_signal_add(SIGTERM, quit, nullptr),
+                              g_unix_signal_add(SIGHUP, quit, nullptr)};
   gtk_main();
+  for (const guint id : sigSources)
+    g_source_remove(id);
   return window.exitStatus();
 }
 }  // namespace QdlessGui

@@ -145,6 +145,7 @@ class Snapshot
         itsWidth(o.width),
         itsHeight(o.height)
   {
+    itsTerm.kitty.setShmPrefix(fmt::format("/qdless-{}-", itsChild.pid()));
   }
 
   int run()

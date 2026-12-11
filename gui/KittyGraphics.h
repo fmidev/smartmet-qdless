@@ -58,6 +58,9 @@ class KittyGraphics
   // `body` is the APC payload starting with 'G'. Returns reply bytes.
   std::string handleApc(std::string_view body);
   std::size_t shmTransfers() const { return itsShmTransfers; }  // images read via t=s
+  // t=s accepts only shm objects whose name starts with this (the child's
+  // "/qdless-<pid>-"); others are neither read nor unlinked. Empty: none.
+  void setShmPrefix(std::string prefix) { itsShmPrefix = std::move(prefix); }
 
  private:
   struct Command
@@ -80,6 +83,7 @@ class KittyGraphics
 
   VtScreen& itsScreen;
   ImageStore& itsStore;
+  std::string itsShmPrefix;
   bool itsInChunks = false;
   Command itsPending;      // keys of the first chunk of a chunked transfer
   std::string itsPayload;  // base64 accumulated over chunks

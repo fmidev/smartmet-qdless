@@ -1,5 +1,7 @@
 obj/
 qdless
+qdless-gui
+/test/*Test
 *.o
 *.d
 *.a

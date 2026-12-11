@@ -17,6 +17,8 @@ namespace QdlessGui
 namespace
 {
 constexpr int kMaxDimension = 16384;
+// Largest chunked transfer accepted (base64 of a large RGBA frame)
+constexpr std::size_t kMaxPayloadBytes = 512U * 1024U * 1024U;
 
 // Decode base64, ignoring padding and anything outside the alphabet
 std::string decodeBase64(std::string_view in)
@@ -61,11 +63,16 @@ std::uint32_t premultiply(unsigned r, unsigned g, unsigned b, unsigned a)
   return (a << 24) | (r << 16) | (g << 8) | b;
 }
 
+// Is `name` one of the child's own frame objects?
+bool ownShmName(const std::string& name, const std::string& prefix)
+{
+  return !prefix.empty() && name.size() > prefix.size() &&
+         name.compare(0, prefix.size(), prefix) == 0 && name.find('/', 1) == std::string::npos;
+}
+
 // Read and unlink a POSIX shared memory object. Empty on failure.
 std::string readShm(const std::string& name, std::size_t expected)
 {
-  if (name.empty() || name.find('/', 1) != std::string::npos)
-    return {};
   const int fd = shm_open(name.c_str(), O_RDONLY, 0);
   if (fd < 0)
     return {};
@@ -92,7 +99,11 @@ int toInt(std::string_view v)
   {
     if (ch < '0' || ch > '9')
       return n;
-    n = std::min(n * 10 + (ch - '0'), 1 << 30);
+    // Client ids stay below the auto-id range (1 << 30); no int overflow
+    constexpr int kMax = (1 << 30) - 1;
+    if (n > (kMax - (ch - '0')) / 10)
+      return kMax;
+    n = n * 10 + (ch - '0');
   }
   return n;
 }
@@ -213,6 +224,12 @@ std::string KittyGraphics::handleApc(std::string_view body)
   if (itsInChunks)
   {
     // Continuation chunk: only m (and q) are meaningful
+    if (itsPayload.size() + data.size() > kMaxPayloadBytes)
+    {
+      itsInChunks = false;  // oversized transfer: drop it
+      std::string().swap(itsPayload);
+      return {};
+    }
     itsPayload.append(data);
     if (cmd.more)
       return {};
@@ -256,6 +273,25 @@ std::string KittyGraphics::finish(const Command& cmd, const std::string& payload
     return reply(cmd, "OK");
   }
 
+  // A t=s object is the child's frame: always unlink it, even when the
+  // command is rejected below, but never touch anyone else's object
+  std::string shmName;
+  if (cmd.medium == 's')
+  {
+    shmName = decodeBase64(payload);
+    if (!ownShmName(shmName, itsShmPrefix))
+      return reply(cmd, "EINVAL:bad shm name");
+  }
+  struct UnlinkGuard
+  {
+    const std::string& name;
+    ~UnlinkGuard()
+    {
+      if (!name.empty())
+        shm_unlink(name.c_str());
+    }
+  } unlinkGuard{shmName};
+
   int bpp = 0;
   if (cmd.format == 24)
     bpp = 3;
@@ -272,7 +308,7 @@ std::string KittyGraphics::finish(const Command& cmd, const std::string& payload
     raw = decodeBase64(payload);
   else if (cmd.medium == 's')
   {
-    raw = readShm(decodeBase64(payload), expected);
+    raw = readShm(shmName, expected);
     ++itsShmTransfers;
   }
   else

@@ -54,6 +54,14 @@ inline std::string imageReport(const Terminal& t)
                                 t.screen.cols(),
                                 t.screen.rows(),
                                 t.kitty.shmTransfers());
+  int braille = 0;  // braille glyphs on screen (overlays punch image cells)
+  for (int r = 0; r < t.screen.rows(); ++r)
+    for (int c = 0; c < t.screen.cols(); ++c)
+    {
+      const char32_t ch = t.screen.at(r, c).ch;
+      braille += (ch >= 0x2801 && ch <= 0x28FF) ? 1 : 0;
+    }
+  out += fmt::format("braille-cells={}\n", braille);
   for (int id : t.screen.referencedImageIds())
     if (const Image* img = t.images.get(id))
       out += fmt::format("image={}x{}\n", img->w, img->h);

@@ -46,7 +46,10 @@ inline GuiPointer* mapGuiPointer(int fd, bool writable)
 // qdless-gui side: create (zero-filled) and map the object
 inline GuiPointer* createGuiPointer(const std::string& name)
 {
-  const int fd = ::shm_open(name.c_str(), O_CREAT | O_RDWR | O_TRUNC, 0600);
+  // Replace any leftover of ours; O_EXCL so a pre-created object of
+  // someone else is never adopted (we then run without the pointer)
+  ::shm_unlink(name.c_str());
+  const int fd = ::shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
   if (fd < 0)
     return nullptr;
   if (::ftruncate(fd, sizeof(GuiPointer)) != 0)
