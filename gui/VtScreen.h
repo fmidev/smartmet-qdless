@@ -98,8 +98,10 @@ class VtScreen
   // Show image `imageId` with its top-left at the cursor. The span is
   // ceil(px / cellPx) cells, clipped to the screen. The cursor does not move.
   void placeImage(int imageId, int widthPx, int heightPx);
-  std::vector<int> referencedImageIds() const;      // sorted, unique, both buffers
-  void forgetImages(const std::vector<int>& keep);  // prune span records of dropped images
+  std::vector<int> referencedImageIds() const;  // sorted, unique, both buffers
+  void forgetImages(const std::vector<int>& keep);
+  void removeImage(int imageId);  // clear its cells in both buffers; 0 = every image  // prune span
+                                  // records of dropped images
 
   std::uint64_t generation() const { return itsGeneration; }
 

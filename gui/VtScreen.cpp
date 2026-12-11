@@ -396,4 +396,17 @@ void VtScreen::forgetImages(const std::vector<int>& keep)
       it = itsSpans.erase(it);
   }
 }
+
+void VtScreen::removeImage(int imageId)
+{
+  for (auto* cells : {&itsCells, &itsOtherCells})
+    for (Cell& x : *cells)
+      if (x.imageId != 0 && (imageId == 0 || x.imageId == imageId))
+        x = Cell{};
+  if (imageId == 0)
+    itsSpans.clear();
+  else
+    itsSpans.erase(imageId);
+  touch();
+}
 }  // namespace QdlessGui
