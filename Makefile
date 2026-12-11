@@ -61,27 +61,38 @@ MAINOBJ  = obj/qdless.o
 
 INCLUDES := -Iinclude $(INCLUDES)
 
+# qdless-gui: GTK window front end for -X (separate binary so qdless itself
+# never links GTK). pkg-config is used directly; gtk+-3.0 / pangocairo are
+# not in the smartbuild REQUIRES allowlist.
+GUI_SRCS   = $(wildcard gui/*.cpp)
+GUI_OBJS   = $(GUI_SRCS:gui/%.cpp=obj/gui/%.o)
+GUI_CFLAGS = $(shell pkg-config --cflags gtk+-3.0 pangocairo)
+GUI_LIBS   = $(shell pkg-config --libs gtk+-3.0 pangocairo) $(REQUIRED_LIBS) -lutil -lrt
+
 ALLSRCS = $(wildcard main/*.cpp source/*.cpp)
 
 .PHONY: test rpm
 
 # Rules
 
-all: objdir qdless
-debug: objdir qdless
-release: objdir qdless
-profile: objdir qdless
+all: objdir qdless qdless-gui
+debug: objdir qdless qdless-gui
+release: objdir qdless qdless-gui
+profile: objdir qdless qdless-gui
 
 qdless: $(MAINOBJ) $(OBJFILES)
 	$(CXX) $(LDFLAGS) -o $@ $(MAINOBJ) $(OBJFILES) $(LIBS)
 
+qdless-gui: $(GUI_OBJS)
+	$(CXX) $(LDFLAGS) -o $@ $(GUI_OBJS) $(GUI_LIBS)
+
 clean:
-	rm -f qdless source/*~ include/*~ main/*~
+	rm -f qdless qdless-gui source/*~ include/*~ main/*~
 	rm -rf obj
 	@if [ -f test/Makefile ]; then $(MAKE) -C test $@; fi
 
 format:
-	clang-format -i -style=file include/*.h source/*.cpp main/*.cpp
+	clang-format -i -style=file include/*.h source/*.cpp main/*.cpp gui/*.h gui/*.cpp
 
 mandir ?= $(PREFIX)/share/man
 
@@ -134,4 +145,9 @@ rpm: clean $(SPEC).spec
 obj/%.o : %.cpp
 	$(CXX) $(CFLAGS) $(INCLUDES) -c -MD -MF $(patsubst obj/%.o, obj/%.d, $@) -MT $@ -o $@ $<
 
+obj/gui/%.o : gui/%.cpp
+	@mkdir -p obj/gui
+	$(CXX) $(CFLAGS) $(INCLUDES) $(GUI_CFLAGS) -Igui -c -MD -MF $(patsubst %.o,%.d,$@) -MT $@ -o $@ $<
+
 -include obj/*.d
+-include obj/gui/*.d
