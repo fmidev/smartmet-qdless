@@ -427,6 +427,7 @@ class App
     double ex = 0, ey = 0, ez = 0;  // camera east basis
     double ux = 0, uy = 0, uz = 0;  // camera up basis
     double nx = 0, ny = 0, nz = 0;  // camera forward (toward viewer) basis
+    int subCols = 2;                // sub-pixel columns per terminal cell
   };
   mutable GlobeProjection itsGlobeProjection;
 
@@ -559,6 +560,29 @@ class App
     Sixel,  // sixel (≤254-colour quantisation per frame)
   };
   GraphicsMode itsGraphicsMode = GraphicsMode::Block;
+
+  // Raster resolution of the map area: 2 x subRows sub-pixels per cell in
+  // block-glyph mode, one sub-pixel per screen pixel in Kitty / Sixel mode.
+  struct RasterGrid
+  {
+    int subPerCellX = 2;
+    int subPerCellY = 3;
+    bool pixels = false;  // graphics mode: square sub-pixels
+    int splat = 2;        // point-cloud splat edge in sub-pixels
+  };
+  RasterGrid rasterGrid() const;
+  // Write a finished raster with the active graphics mode
+  void emitRaster(std::ostream& os,
+                  const std::vector<Rgb>& pixels,
+                  int subW,
+                  int subH,
+                  int originRow,
+                  int originCol) const;
+  // Line style for 3D / globe overlays: block mode demotes Thick to Braille
+  // (thick lines crowd the volume); graphics mode draws every visible
+  // style into the raster, as braille glyphs would punch holes in the image.
+  LineStyle lineStyle3D(LineStyle s) const;
+  LineStyle lineStyleRaster(LineStyle s) const;
   TerminalCapabilities itsCaps{};
   // Top-N cap for the cities overlay; PageUp / PageDown step through fixed
   // levels (5, 10, 25, 50, 100, 250, 500). Default = a comfortable mid value.

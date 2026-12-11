@@ -121,6 +121,37 @@ rc=$?
 [ $rc -eq 1 ] && [ "$msg" = "qdless: -X needs the smartmet-qdless-gui package" ] &&
   pass "x-missing-gui" || fail "x-missing-gui" "rc=$rc '$msg'"
 
+# 8. 3D, curtain and globe views draw native-resolution rasters too
+DATA3D=/usr/share/smartmet/test/data/ecpainepinta/200809090714_ecmwf_skandinavia_painepinta240h.sqd
+view_full_res() {  # name, extra snapshot args...
+  local name=$1
+  shift
+  local report why
+  report=$("$GUI" --snapshot "$OUT/$name.png" --size 1600x900 --report-images "$@" 2>&1 >/dev/null)
+  echo "$report" >"$OUT/$name.report"
+  if why=$(full_res_map <<<"$report" 2>&1); then pass "$name"; else fail "$name" "$why"; fi
+}
+if [ -f "$DATA3D" ]; then
+  view_full_res 3d-full-res -- "$QDLESS" --3d "$DATA3D"
+  view_full_res curtain-full-res --keys v -- "$QDLESS" "$DATA3D"
+else
+  echo "skip: $DATA3D missing"
+fi
+view_full_res globe-full-res -- "$QDLESS" --globe --globe-surface both "$DATA"
+
+# The globe disc must be round. It is fitted to the map height, so its
+# width along the centre row (a thin band; text rows are far away) must
+# match the map height.
+map_h=$(sed -n 's/^image=[0-9]*x//p' "$OUT/globe-full-res.report" | head -1)
+band_w=$(magick "$OUT/globe-full-res.png" -crop "1600x6+0+$((map_h / 2 - 3))" +repage \
+  -fuzz 3% -trim -format %w info: 2>/dev/null)
+if python3 -I -c 'import sys; w, h = map(int, sys.argv[1:3]); sys.exit(0 if abs(w / h - 1) < 0.02 else 1)' \
+  "${band_w:-0}" "$map_h" 2>/dev/null; then
+  pass "globe-is-round (width $band_w vs height $map_h)"
+else
+  fail "globe-is-round" "disc width ${band_w:-?} vs map height $map_h"
+fi
+
 # 7. Window mode under a headless Wayland compositor (skipped without weston)
 if command -v weston >/dev/null; then
   export XDG_RUNTIME_DIR="$OUT/xdg"

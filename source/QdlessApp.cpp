@@ -4416,12 +4416,13 @@ bool App::cellToViewport(const UI& ui, double cellX, double cellY, float& u, flo
 bool App::globeCellToLatLon(int cellX, int cellY, double& lat, double& lon) const
 {
   const auto& g = itsGlobeProjection;
-  if (!g.valid || g.xscale <= 0 || g.yscale <= 0 || g.subRows <= 0)
+  if (!g.valid || g.xscale <= 0 || g.yscale <= 0 || g.subRows <= 0 || g.subCols <= 0)
     return false;
-  // Sample the centre of the clicked terminal cell: two sub-columns wide and
-  // subRows sub-rows tall, matching drawGlobe's pixel grid.
-  const double c = (cellX - g.mapCol) * 2 + 1.0;
-  const double r = (cellY - g.mapRow) * g.subRows + g.subRows / 2.0;
+  // Sample the clicked point (the cell centre, or the exact pointer under
+  // qdless-gui) on drawGlobe's sub-pixel grid.
+  const auto [fx, fy] = preciseCell(cellX, cellY);
+  const double c = (fx - g.mapCol) * g.subCols;
+  const double r = (fy - g.mapRow) * g.subRows;
   const double sx = (c - g.cx0) / g.xscale;
   const double sy = (g.cy0 - r) / g.yscale;
   const double rr = sx * sx + sy * sy;
@@ -6188,6 +6189,61 @@ bool App::handleKey(int key, UI& ui, bool& quit)
   }
 }
 
+App::RasterGrid App::rasterGrid() const
+{
+  RasterGrid g;
+  g.pixels = itsGraphicsMode != GraphicsMode::Block;
+  if (g.pixels)
+  {
+    g.subPerCellX = std::max(1, itsCaps.cellPxW);
+    g.subPerCellY = std::max(1, itsCaps.cellPxH);
+    // Keep a point about as wide as in block mode, where 2 sub-pixels are
+    // a full cell: half a cell reads as a dot without merging neighbours.
+    g.splat = std::max(2, g.subPerCellX / 2);
+  }
+  else
+  {
+    g.subPerCellY = subRowsForStyle(itsCornerStyle);
+  }
+  return g;
+}
+
+void App::emitRaster(std::ostream& os,
+                     const std::vector<Rgb>& pixels,
+                     int subW,
+                     int subH,
+                     int originRow,
+                     int originCol) const
+{
+  switch (itsGraphicsMode)
+  {
+    case GraphicsMode::Kitty:
+      renderKitty(os, pixels, subW, subH, originRow, originCol);
+      break;
+    case GraphicsMode::Sixel:
+      renderSixel(os, pixels, subW, subH, originRow, originCol);
+      break;
+    case GraphicsMode::Block:
+    default:
+      itsRenderer.render(os, pixels, subW, subH, originRow, originCol);
+      break;
+  }
+}
+
+LineStyle App::lineStyle3D(LineStyle s) const
+{
+  if (itsGraphicsMode != GraphicsMode::Block)
+    return s == LineStyle::None ? s : LineStyle::Thick;
+  return s == LineStyle::Thick ? LineStyle::Braille : s;
+}
+
+LineStyle App::lineStyleRaster(LineStyle s) const
+{
+  if (itsGraphicsMode != GraphicsMode::Block && s == LineStyle::Braille)
+    return LineStyle::Thick;
+  return s;
+}
+
 void App::drawMap(UI& ui)
 {
   if (itsModeGlobe)
@@ -6321,19 +6377,7 @@ void App::drawMap(UI& ui)
     overlayMarker(pixels, subW, subH);
     overlayPhenomenonMarker(pixels, subW, subH);
 
-    switch (itsGraphicsMode)
-    {
-      case GraphicsMode::Kitty:
-        renderKitty(os, pixels, subW, subH, r.row, r.col);
-        break;
-      case GraphicsMode::Sixel:
-        renderSixel(os, pixels, subW, subH, r.row, r.col);
-        break;
-      case GraphicsMode::Block:
-      default:
-        itsRenderer.render(os, pixels, subW, subH, r.row, r.col);
-        break;
-    }
+    emitRaster(os, pixels, subW, subH, r.row, r.col);
 
     // Braille mode draws on top of the rendered quadrant blocks so the
     // line is just a few dots wide; data colour shows through behind it.
@@ -6463,19 +6507,20 @@ void App::draw3D(const Layout& layout)
   // clutter. Honours None (still hidden) and explicit Braille (still
   // Braille). The user can press [c]/[b] to cycle as usual.
   const LineStyle effCoast =
-      (itsCoastlineStyle == LineStyle::Thick) ? LineStyle::Braille : itsCoastlineStyle;
+      lineStyle3D(itsCoastlineStyle);
   const LineStyle effBord =
-      (itsBorderStyle == LineStyle::Thick) ? LineStyle::Braille : itsBorderStyle;
+      lineStyle3D(itsBorderStyle);
   const int subRows = subRowsForStyle(itsCornerStyle);
-  const int subW = cellW * 2;
-  const int subH = cellH * subRows;
+  const RasterGrid grid = rasterGrid();
+  const int subW = cellW * grid.subPerCellX;
+  const int subH = cellH * grid.subPerCellY;
 
   // Cell aspect: a terminal monospace cell is ~1:2 (width:height), and we
   // pack `subRows` sub-pixel rows into each cell-row. So one sub-pixel
   // row covers (cellH/subRows) physical pixels while one sub-pixel column
   // covers (cellW/2). Ratio (column-px / row-px) = subRows / 4 (assuming
   // 1:2 cell aspect). Scale screen_y by this so the picture stays round.
-  const double aspect = static_cast<double>(subRows) / 4.0;
+  const double aspect = grid.pixels ? 1.0 : static_cast<double>(subRows) / 4.0;
 
   // Camera basis.
   const double cy = std::cos(itsCamYaw);
@@ -6591,7 +6636,9 @@ void App::draw3D(const Layout& layout)
         double x1 = 0;
         double y1 = 0;
         latLonToXY(p.lats[i], p.lons[i], x1, y1);
-        drawLine(x0, y0, -1, x1, y1, -1, color);
+        // A dateline crossing would span the whole flat ground frame
+        if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+          drawLine(x0, y0, -1, x1, y1, -1, color);
         x0 = x1;
         y0 = y1;
       }
@@ -6680,10 +6727,9 @@ void App::draw3D(const Layout& layout)
         const Rgb color = activePanel().palette.lookup(transform(value));
         const int c = static_cast<int>(col);
         const int r = static_cast<int>(rowSx);
-        plot(c, r, depth, color);
-        plot(c + 1, r, depth, color);
-        plot(c, r + 1, depth, color);
-        plot(c + 1, r + 1, depth, color);
+        for (int sy = 0; sy < grid.splat; ++sy)
+          for (int sx = 0; sx < grid.splat; ++sx)
+            plot(c + sx, r + sy, depth, color);
       }
     }
   }
@@ -6720,7 +6766,7 @@ void App::draw3D(const Layout& layout)
   // Render to stdout.
   std::ostringstream os;
   cache3DRaster(pixels, subW, subH);
-  itsRenderer.render(os, pixels, subW, subH, l.map.row, l.map.col);
+  emitRaster(os, pixels, subW, subH, l.map.row, l.map.col);
 
   // Braille overlay for line styles set to Braille. Uses a finer 2×4
   // sub-cell mask than the renderer's quadrant grid, with the camera's
@@ -6805,7 +6851,9 @@ void App::draw3D(const Layout& layout)
           double x1 = 0;
           double y1 = 0;
           latLonToXY(p.lats[i], p.lons[i], x1, y1);
-          lineB(x0, y0, -1, x1, y1, -1, color);
+          // A dateline crossing would span the whole flat ground frame
+          if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+            lineB(x0, y0, -1, x1, y1, -1, color);
           x0 = x1;
           y0 = y1;
         }
@@ -6925,15 +6973,16 @@ void App::draw3DQueryData(const Layout& layout)
   const int cellW = l.map.width;
   const int cellH = l.map.height;
   const int subRows = subRowsForStyle(itsCornerStyle);
-  const int subW = cellW * 2;
-  const int subH = cellH * subRows;
-  const double aspect = static_cast<double>(subRows) / 4.0;
+  const RasterGrid grid = rasterGrid();
+  const int subW = cellW * grid.subPerCellX;
+  const int subH = cellH * grid.subPerCellY;
+  const double aspect = grid.pixels ? 1.0 : static_cast<double>(subRows) / 4.0;
 
   // Demote Thick → Braille in 3D so thick lines don't crowd the volume.
   const LineStyle effCoast =
-      (itsCoastlineStyle == LineStyle::Thick) ? LineStyle::Braille : itsCoastlineStyle;
+      lineStyle3D(itsCoastlineStyle);
   const LineStyle effBord =
-      (itsBorderStyle == LineStyle::Thick) ? LineStyle::Braille : itsBorderStyle;
+      lineStyle3D(itsBorderStyle);
 
   // Camera basis (copied verbatim from draw3D — same maths).
   const double cy = std::cos(itsCamYaw);
@@ -7046,7 +7095,9 @@ void App::draw3DQueryData(const Layout& layout)
         double x1 = 0;
         double y1 = 0;
         latLonToXY(p.lats[i], p.lons[i], x1, y1);
-        drawLine(x0, y0, -1, x1, y1, -1, color);
+        // A dateline crossing would span the whole flat ground frame
+        if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+          drawLine(x0, y0, -1, x1, y1, -1, color);
         x0 = x1;
         y0 = y1;
       }
@@ -7084,10 +7135,9 @@ void App::draw3DQueryData(const Layout& layout)
           const Rgb color = activePanel().palette.lookup(transform(s.value));
           const int c = static_cast<int>(col);
           const int r = static_cast<int>(rowSx);
-          plot(c, r, depth, color);
-          plot(c + 1, r, depth, color);
-          plot(c, r + 1, depth, color);
-          plot(c + 1, r + 1, depth, color);
+          for (int sy = 0; sy < grid.splat; ++sy)
+            for (int sx = 0; sx < grid.splat; ++sx)
+              plot(c + sx, r + sy, depth, color);
         });
   }
   else
@@ -7127,10 +7177,9 @@ void App::draw3DQueryData(const Layout& layout)
                                              : Rgb{160, 160, 160};
           const int c = static_cast<int>(col);
           const int r = static_cast<int>(row);
-          plot(c, r, depth, color);
-          plot(c + 1, r, depth, color);
-          plot(c, r + 1, depth, color);
-          plot(c + 1, r + 1, depth, color);
+          for (int sy = 0; sy < grid.splat; ++sy)
+            for (int sx = 0; sx < grid.splat; ++sx)
+              plot(c + sx, r + sy, depth, color);
         }
         // Bright stem + marker at the peak (warm = max, cool = min).
         const Rgb tint = (f.kind == ExtremumKind::Max) ? Rgb{255, 90, 80} : Rgb{90, 170, 255};
@@ -7183,7 +7232,7 @@ void App::draw3DQueryData(const Layout& layout)
 
   std::ostringstream os;
   cache3DRaster(pixels, subW, subH);
-  itsRenderer.render(os, pixels, subW, subH, l.map.row, l.map.col);
+  emitRaster(os, pixels, subW, subH, l.map.row, l.map.col);
 
   // Braille overlay for coastlines / borders — identical mechanics to
   // draw3D, just with the bbox-centred latLonToXY plugged in.
@@ -7259,7 +7308,9 @@ void App::draw3DQueryData(const Layout& layout)
           double x1 = 0;
           double y1 = 0;
           latLonToXY(p.lats[i], p.lons[i], x1, y1);
-          lineB(x0, y0, -1, x1, y1, -1, color);
+          // A dateline crossing would span the whole flat ground frame
+          if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+            lineB(x0, y0, -1, x1, y1, -1, color);
           x0 = x1;
           y0 = y1;
         }
@@ -7369,15 +7420,16 @@ void App::draw3DSurfaceStack(const Layout& layout)
   const int cellW = l.map.width;
   const int cellH = l.map.height;
   const int subRows = subRowsForStyle(itsCornerStyle);
-  const int subW = cellW * 2;
-  const int subH = cellH * subRows;
-  const double aspect = static_cast<double>(subRows) / 4.0;
+  const RasterGrid grid = rasterGrid();
+  const int subW = cellW * grid.subPerCellX;
+  const int subH = cellH * grid.subPerCellY;
+  const double aspect = grid.pixels ? 1.0 : static_cast<double>(subRows) / 4.0;
 
   // Demote Thick → Braille in 3D so thick lines don't crowd the stack.
   const LineStyle effCoast =
-      (itsCoastlineStyle == LineStyle::Thick) ? LineStyle::Braille : itsCoastlineStyle;
+      lineStyle3D(itsCoastlineStyle);
   const LineStyle effBord =
-      (itsBorderStyle == LineStyle::Thick) ? LineStyle::Braille : itsBorderStyle;
+      lineStyle3D(itsBorderStyle);
 
   // Camera basis.
   const double cy = std::cos(itsCamYaw);
@@ -7481,7 +7533,9 @@ void App::draw3DSurfaceStack(const Layout& layout)
         double x1 = 0;
         double y1 = 0;
         latLonToXY(p.lats[i], p.lons[i], x1, y1);
-        drawLine(x0, y0, -1, x1, y1, -1, color);
+        // A dateline crossing would span the whole flat ground frame
+        if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+          drawLine(x0, y0, -1, x1, y1, -1, color);
         x0 = x1;
         y0 = y1;
       }
@@ -7558,10 +7612,9 @@ void App::draw3DSurfaceStack(const Layout& layout)
                      const Rgb color = pal ? pal->lookup(v) : layer.fallback;
                      const int c = static_cast<int>(col);
                      const int r = static_cast<int>(rowSx);
-                     plot(c, r, depth, color);
-                     plot(c + 1, r, depth, color);
-                     plot(c, r + 1, depth, color);
-                     plot(c + 1, r + 1, depth, color);
+                     for (int sy = 0; sy < grid.splat; ++sy)
+                       for (int sx = 0; sx < grid.splat; ++sx)
+                         plot(c + sx, r + sy, depth, color);
                    });
   }
 
@@ -7596,7 +7649,7 @@ void App::draw3DSurfaceStack(const Layout& layout)
 
   std::ostringstream os;
   cache3DRaster(pixels, subW, subH);
-  itsRenderer.render(os, pixels, subW, subH, l.map.row, l.map.col);
+  emitRaster(os, pixels, subW, subH, l.map.row, l.map.col);
 
   // Coastline / border braille overlay — same shape as the other 3D
   // paths. Pulled out as a lambda over the per-renderer scaling so the
@@ -7673,7 +7726,9 @@ void App::draw3DSurfaceStack(const Layout& layout)
           double x1 = 0;
           double y1 = 0;
           latLonToXY(p.lats[i], p.lons[i], x1, y1);
-          lineB(x0, y0, -1, x1, y1, -1, color);
+          // A dateline crossing would span the whole flat ground frame
+          if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+            lineB(x0, y0, -1, x1, y1, -1, color);
           x0 = x1;
           y0 = y1;
         }
@@ -7818,15 +7873,16 @@ void App::draw3DCrossSection(const Layout& layout)
   if (cellW < 2 || cellH < 2)
     return;
   const int subRows = subRowsForStyle(itsCornerStyle);
-  const int subW = cellW * 2;
-  const int subH = cellH * subRows;
-  const double aspect = static_cast<double>(subRows) / 4.0;
+  const RasterGrid grid = rasterGrid();
+  const int subW = cellW * grid.subPerCellX;
+  const int subH = cellH * grid.subPerCellY;
+  const double aspect = grid.pixels ? 1.0 : static_cast<double>(subRows) / 4.0;
 
   // Demote Thick → Braille in 3D so thick lines don't crowd the curtain.
   const LineStyle effCoast =
-      (itsCoastlineStyle == LineStyle::Thick) ? LineStyle::Braille : itsCoastlineStyle;
+      lineStyle3D(itsCoastlineStyle);
   const LineStyle effBord =
-      (itsBorderStyle == LineStyle::Thick) ? LineStyle::Braille : itsBorderStyle;
+      lineStyle3D(itsBorderStyle);
 
   // Camera basis (verbatim from draw3DQueryData).
   const double cy = std::cos(itsCamYaw);
@@ -8296,7 +8352,9 @@ void App::draw3DCrossSection(const Layout& layout)
         double x1 = 0;
         double y1 = 0;
         latLonToXY(p.lats[i], p.lons[i], x1, y1);
-        drawLine(x0, y0, 0, x1, y1, 0, color);
+        // A dateline crossing would span the whole flat ground frame
+        if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+          drawLine(x0, y0, 0, x1, y1, 0, color);
         x0 = x1;
         y0 = y1;
       }
@@ -8389,7 +8447,7 @@ void App::draw3DCrossSection(const Layout& layout)
 
   std::ostringstream os;
   cache3DRaster(pixels, subW, subH);
-  itsRenderer.render(os, pixels, subW, subH, layout.map.row, layout.map.col);
+  emitRaster(os, pixels, subW, subH, layout.map.row, layout.map.col);
 
   // Braille overlay for coastlines / borders. Same 2×4 sub-cell trick as
   // draw3DQueryData — projects each polyline vertex into screen + depth,
@@ -8467,7 +8525,9 @@ void App::draw3DCrossSection(const Layout& layout)
           double x1 = 0;
           double y1 = 0;
           latLonToXY(p.lats[i], p.lons[i], x1, y1);
-          lineB(x0, y0, 0, x1, y1, 0, color);
+          // A dateline crossing would span the whole flat ground frame
+          if (std::abs(p.lons[i] - p.lons[i - 1]) <= 180.0)
+            lineB(x0, y0, 0, x1, y1, 0, color);
           x0 = x1;
           y0 = y1;
         }
@@ -8561,6 +8621,9 @@ bool App::sourceSupportsGlobe() const
 // ---------------------------------------------------------------------------
 void App::drawGlobe(const Layout& layout)
 {
+  const LineStyle effGrat = lineStyleRaster(itsGraticuleStyle);
+  const LineStyle effBord = lineStyleRaster(itsBorderStyle);
+  const LineStyle effCoast = lineStyleRaster(itsCoastlineStyle);
   if (!sourceSupportsGlobe())
   {
     itsModeGlobe = false;
@@ -8579,8 +8642,9 @@ void App::drawGlobe(const Layout& layout)
   const int cellW = l.map.width;
   const int cellH = l.map.height;
   const int subRows = subRowsForStyle(itsCornerStyle);
-  const int subW = cellW * 2;
-  const int subH = cellH * subRows;
+  const RasterGrid grid = rasterGrid();
+  const int subW = cellW * grid.subPerCellX;
+  const int subH = cellH * grid.subPerCellY;
 
   // Physical aspect of one sub-pixel, from the terminal's *actual* reported
   // cell size (\e[16t probe, cached in itsCaps), not a hardcoded 1:2 guess —
@@ -8591,7 +8655,7 @@ void App::drawGlobe(const Layout& layout)
   //   yscale / xscale = (sub-column width) / (sub-row height).
   const double subColPx = std::max(1, itsCaps.cellPxW) / 2.0;
   const double subRowPx = std::max(1, itsCaps.cellPxH) / static_cast<double>(subRows);
-  const double rowPerCol = subColPx / subRowPx;  // < 1 when sub-rows are taller
+  const double rowPerCol = grid.pixels ? 1.0 : subColPx / subRowPx;  // < 1 when sub-rows are taller
 
   // Camera basis from the centre (lat,lon).
   const double cLon = itsCamYaw;
@@ -8641,9 +8705,10 @@ void App::drawGlobe(const Layout& layout)
   const double cy0 = subH / 2.0;
 
   // Cache everything a mouse click needs to invert this projection.
-  itsGlobeProjection = {true,  l.map.row, l.map.col, subRows, cx0, cy0, xscale, yscale,
+  itsGlobeProjection = {true,  l.map.row, l.map.col, grid.subPerCellY, cx0, cy0, xscale, yscale,
                         ex,    ey,        ez,        ux,      uy,  uz,  nx,     ny,
                         nz};
+  itsGlobeProjection.subCols = grid.subPerCellX;
 
   std::vector<Rgb> pixels(static_cast<std::size_t>(subW) * subH, Rgb{0, 0, 0, true});
   std::vector<float> zbuf(static_cast<std::size_t>(subW) * subH,
@@ -8776,11 +8841,11 @@ void App::drawGlobe(const Layout& layout)
 
   // Thick style rasterises straight into the sub-pixel buffer, before the
   // renderer turns pixels into block glyphs below.
-  if (itsGraticuleStyle == LineStyle::Thick)
+  if (effGrat == LineStyle::Thick)
     drawGraticule(drawGeoLine);
-  if (itsBorderStyle == LineStyle::Thick)
+  if (effBord == LineStyle::Thick)
     drawPolys(itsBorders, bordCol);
-  if (itsCoastlineStyle == LineStyle::Thick)
+  if (effCoast == LineStyle::Thick)
     drawPolys(itsCoastlines, coastCol);
 
   // --- Sunlight / twilight shadow. Inverse-orthographic per sub-pixel: the
@@ -8812,9 +8877,9 @@ void App::drawGlobe(const Layout& layout)
   // glyph string is emitted right after the renderer call below.
   std::string brailleOut;
   {
-    const bool bGrat = itsGraticuleStyle == LineStyle::Braille;
-    const bool bBord = itsBorderStyle == LineStyle::Braille && !itsBorders.empty();
-    const bool bCoast = itsCoastlineStyle == LineStyle::Braille && !itsCoastlines.empty();
+    const bool bGrat = effGrat == LineStyle::Braille;
+    const bool bBord = effBord == LineStyle::Braille && !itsBorders.empty();
+    const bool bCoast = effCoast == LineStyle::Braille && !itsCoastlines.empty();
     // Always runs: even with every overlay off we still draw the crisp limb
     // circle so the Earth reads as a smooth disc over the chunky block fill.
     {
@@ -9043,7 +9108,7 @@ void App::drawGlobe(const Layout& layout)
   // --- Emit. Cache the raster so playExitEffect can animate the globe too.
   std::ostringstream os;
   cache3DRaster(pixels, subW, subH);
-  itsRenderer.render(os, pixels, subW, subH, l.map.row, l.map.col);
+  emitRaster(os, pixels, subW, subH, l.map.row, l.map.col);
 
   // Braille overlays composite as glyphs on top of the rendered block cells.
   if (!brailleOut.empty())
