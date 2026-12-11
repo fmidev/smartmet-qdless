@@ -225,6 +225,7 @@ class Snapshot
                                itsMetrics.cellH,
                                itsTerm.screen.cols(),
                                itsTerm.screen.rows());
+      std::cerr << fmt::format("shm-frames={}\n", itsTerm.kitty.shmTransfers());
       for (int id : itsTerm.screen.referencedImageIds())
         if (const Image* img = itsTerm.images.get(id))
           std::cerr << fmt::format("image={}x{}\n", img->w, img->h);

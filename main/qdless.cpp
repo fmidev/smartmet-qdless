@@ -12,6 +12,11 @@
 #include <boost/program_options.hpp>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <typeinfo>
+#include <unistd.h>
 #include <array>
 #include <cctype>
 #include <cstddef>
@@ -114,6 +119,51 @@ std::vector<std::string> splitParameterList(const std::string& paramArg)
 }
 }  // namespace
 
+// -X: re-run this qdless (minus -X) inside the qdless-gui window. Only
+// returns on error.
+static int execGuiWindow(int argc, char* argv[], const po::variables_map& vm)
+{
+  for (const char* other : {"dump", "extrema", "list-exit-effects", "help"})
+  {
+    // bool_switch options are always present in the map; they count when true
+    const bool given = vm.count(other) != 0U && (vm[other].value().type() != typeid(bool) ||
+                                                 vm[other].as<bool>());
+    if (given)
+    {
+      std::cerr << "qdless: -X cannot be combined with --" << other << '\n';
+      return 1;
+    }
+  }
+  const char* x11 = std::getenv("DISPLAY");
+  const char* wayland = std::getenv("WAYLAND_DISPLAY");
+  if ((x11 == nullptr || *x11 == '\0') && (wayland == nullptr || *wayland == '\0'))
+  {
+    std::cerr << "qdless: -X needs a graphical display\n";
+    return 1;
+  }
+
+  std::error_code ec;
+  const std::string self = std::filesystem::read_symlink("/proc/self/exe", ec).string();
+  std::vector<std::string> args = {"qdless-gui", "--", ec ? std::string(argv[0]) : self};
+  for (int i = 1; i < argc; ++i)
+  {
+    const std::string_view a = argv[i];
+    if (a != "-X" && a != "--x11")
+      args.emplace_back(argv[i]);
+  }
+  std::vector<char*> cargs;
+  cargs.reserve(args.size() + 1);
+  for (auto& a : args)
+    cargs.push_back(a.data());
+  cargs.push_back(nullptr);
+  ::execvp(cargs[0], cargs.data());
+  if (errno == ENOENT)
+    std::cerr << "qdless: -X needs the smartmet-qdless-gui package\n";
+  else
+    std::cerr << "qdless: cannot run qdless-gui: " << std::strerror(errno) << '\n';
+  return 1;
+}
+
 int main(int argc, char* argv[])
 {
   try
@@ -160,6 +210,8 @@ int main(int argc, char* argv[])
          po::value<double>(&opts.minIslandAreaKm2)->default_value(opts.minIslandAreaKm2),
          "minimum island area in km² (continents always shown; 0 disables)") //
         ("dump", po::bool_switch(&opts.dumpAndExit), "render one frame to stdout and exit") //
+        ("x11,X", "open a graphical window (qdless-gui) instead of using the terminal; "
+                  "maps are drawn at full screen resolution") //
         ("no-exit-effect", po::bool_switch(&opts.noExitEffect),
          "disable the random animation played when quitting") //
         ("exit-message", po::value<std::string>(&opts.exitMessage),
@@ -209,6 +261,9 @@ int main(int argc, char* argv[])
     po::variables_map vm;
     po::store(po::command_line_parser(argc, argv).options(desc).positional(pos).run(), vm);
     po::notify(vm);
+
+    if (vm.count("x11") != 0U)
+      return execGuiWindow(argc, argv, vm);
 
     // A bare `--catalog` (no path) means "discover weather-data mounts from
     // fstab and present a picker" — distinct from --catalog not being given.

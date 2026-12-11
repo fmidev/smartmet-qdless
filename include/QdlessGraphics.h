@@ -46,6 +46,20 @@ void renderSixel(std::ostream& os,
 // carry alpha=0 so the terminal blends them against whatever's behind.
 // Payload is base64-encoded and chunked into 4096-byte transmissions
 // (m=1 / m=0 framing).
+// True when QDLESS_KITTY_SHM=1: the terminal (qdless-gui) reads Kitty
+// images from POSIX shared memory (t=s), which renderKitty then prefers.
+bool kittyShmEnabled();
+
+// Kitty transmission through a POSIX shm object named /qdless-<pid>-<n>,
+// which the terminal unlinks after reading. False if the object could not
+// be created (nothing was written to `os`).
+bool renderKittyShm(std::ostream& os,
+                    const std::vector<Rgb>& pixels,
+                    int subWidth,
+                    int subHeight,
+                    int originRow,
+                    int originCol);
+
 void renderKitty(std::ostream& os,
                  const std::vector<Rgb>& pixels,
                  int subWidth,

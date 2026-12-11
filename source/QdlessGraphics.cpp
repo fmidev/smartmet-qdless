@@ -9,9 +9,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <limits>
 #include <poll.h>
 #include <string>
+#include <sys/mman.h>
 #include <termios.h>
 #include <unistd.h>
 #include <vector>
@@ -606,6 +608,63 @@ void base64Append(std::string& out, const unsigned char* data, std::size_t n)
 }
 }  // namespace
 
+bool kittyShmEnabled()
+{
+  static const bool enabled = []
+  {
+    const char* v = std::getenv("QDLESS_KITTY_SHM");
+    return v != nullptr && std::string(v) == "1";
+  }();
+  return enabled;
+}
+
+bool renderKittyShm(std::ostream& os,
+                    const std::vector<Rgb>& pixels,
+                    int subWidth,
+                    int subHeight,
+                    int originRow,
+                    int originCol)
+{
+  if (subWidth <= 0 || subHeight <= 0 ||
+      pixels.size() < static_cast<std::size_t>(subWidth) * subHeight)
+    return true;
+
+  // One object per frame: the terminal unlinks it after reading, so names
+  // are never reused while a frame is in flight.
+  static unsigned counter = 0;
+  const std::string name =
+      "/qdless-" + std::to_string(::getpid()) + "-" + std::to_string(++counter);
+  const std::size_t bytes = static_cast<std::size_t>(subWidth) * subHeight * 4;
+  const int fd = ::shm_open(name.c_str(), O_CREAT | O_EXCL | O_RDWR, 0600);
+  if (fd < 0)
+    return false;
+  void* mem = MAP_FAILED;
+  if (::ftruncate(fd, static_cast<off_t>(bytes)) == 0)
+    mem = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+  ::close(fd);
+  if (mem == MAP_FAILED)
+  {
+    ::shm_unlink(name.c_str());
+    return false;
+  }
+  auto* raw = static_cast<unsigned char*>(mem);
+  for (std::size_t i = 0; i < pixels.size() && i < bytes / 4; ++i)
+  {
+    const Rgb& p = pixels[i];
+    raw[i * 4 + 0] = p.r;
+    raw[i * 4 + 1] = p.g;
+    raw[i * 4 + 2] = p.b;
+    raw[i * 4 + 3] = static_cast<unsigned char>(p.transparent ? 0 : 255);
+  }
+  ::munmap(mem, bytes);
+
+  std::string b64;
+  base64Append(b64, reinterpret_cast<const unsigned char*>(name.data()), name.size());
+  os << "\x1b[" << (originRow + 1) << ';' << (originCol + 1) << 'H' << "\x1b_Gf=32,s="
+     << subWidth << ",v=" << subHeight << ",a=T,t=s,q=2;" << b64 << "\x1b\\";
+  return true;
+}
+
 void renderKitty(std::ostream& os,
                  const std::vector<Rgb>& pixels,
                  int subWidth,
@@ -615,6 +674,12 @@ void renderKitty(std::ostream& os,
 {
   if (subWidth <= 0 || subHeight <= 0 ||
       pixels.size() < static_cast<std::size_t>(subWidth) * subHeight)
+    return;
+
+  // Shared memory when the terminal accepts it (qdless-gui sets
+  // QDLESS_KITTY_SHM=1): no base64, no pty bandwidth. Falls back to the
+  // direct transmission if the object can't be created.
+  if (kittyShmEnabled() && renderKittyShm(os, pixels, subWidth, subHeight, originRow, originCol))
     return;
 
   // Pack RGBA. Transparent input pixels carry alpha=0 so the terminal

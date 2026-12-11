@@ -9494,6 +9494,11 @@ int App::runInteractive()
   // restores it. No-op on non-tty contexts.
   itsCaps = probeTerminalCapabilities();
 
+  // Inside the qdless-gui window the whole point is full-resolution maps:
+  // start in Kitty mode (the window's emulator always answers the probe).
+  if (std::getenv("QDLESS_GUI") != nullptr && itsCaps.kitty)
+    itsGraphicsMode = GraphicsMode::Kitty;
+
   // GDAL / PROJ report per-point failures (e.g. "Point outside of projection
   // domain" while projecting coastlines onto a transverse Mercator grid)
   // straight to stderr, which lands on top of the ncurses screen. Out-of-

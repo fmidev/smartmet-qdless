@@ -59,16 +59,67 @@ print("want %dx%d, have %s" % (want + (sizes,)), file=sys.stderr)
 sys.exit(0 if want in sizes else 1)'
 }
 
-# 2. Window size and full-resolution map in Kitty mode (S toggles graphics)
-report=$("$GUI" --snapshot "$OUT/kitty.png" --size 1600x900 --keys S --report-images \
+# 2. Window size, and S still toggles the map back to block glyphs
+report=$("$GUI" --snapshot "$OUT/block.png" --size 1600x900 --keys S --report-images \
   -- "$QDLESS" "$DATA" 2>&1 >/dev/null)
-size=$(png_size "$OUT/kitty.png" 2>/dev/null)
+size=$(png_size "$OUT/block.png" 2>/dev/null)
 [ "$size" = "1600x900" ] && pass "png-size" || fail "png-size" "got '$size'"
-if why=$(full_res_map <<<"$report" 2>&1); then
-  pass "kitty-full-res ($why)"
+if full_res_map <<<"$report" >/dev/null 2>&1; then
+  fail "s-toggles-block" "still a full-resolution image after S"
 else
-  fail "kitty-full-res" "$why"
+  pass "s-toggles-block"
 fi
+
+# 3. Under qdless-gui, qdless starts in Kitty mode (no S needed) and moves
+#    frames through shared memory, never base64
+report=$("$GUI" --snapshot "$OUT/default.png" --size 1600x900 --report-images \
+  -- "$QDLESS" "$DATA" 2>&1 >/dev/null)
+if why=$(full_res_map <<<"$report" 2>&1); then
+  pass "gui-defaults-to-kitty"
+else
+  fail "gui-defaults-to-kitty" "$why"
+fi
+shm=$(sed -n 's/^shm-frames=//p' <<<"$report")
+[ "${shm:-0}" -gt 0 ] && pass "frames-via-shm ($shm)" || fail "frames-via-shm" "shm-frames=${shm:-none}"
+
+# 4. Resizing mid-run re-lays out the screen and the map fills the new size
+report=$("$GUI" --snapshot "$OUT/resized.png" --size 1600x900 --keys resize:1200x700 \
+  --report-images -- "$QDLESS" "$DATA" 2>&1 >/dev/null)
+size=$(png_size "$OUT/resized.png" 2>/dev/null)
+[ "$size" = "1200x700" ] && pass "resize-png-size" || fail "resize-png-size" "got '$size'"
+if why=$(full_res_map <<<"$report" 2>&1); then
+  pass "snapshot-resize-mid-run"
+else
+  fail "snapshot-resize-mid-run" "$why"
+fi
+
+# 5. No shared-memory frames left behind
+leftover=$(ls /dev/shm 2>/dev/null | grep -c '^qdless-')
+[ "$leftover" -eq 0 ] && pass "shm-no-leak" || fail "shm-no-leak" "$leftover /dev/shm/qdless-* left"
+
+# 6. qdless -X: argument checks and the re-exec of qdless-gui
+msg=$("$QDLESS" -X --dump "$DATA" 2>&1)
+rc=$?
+[ $rc -eq 1 ] && [ "$msg" = "qdless: -X cannot be combined with --dump" ] && pass "x-rejects-dump" ||
+  fail "x-rejects-dump" "rc=$rc '$msg'"
+msg=$(env -u DISPLAY -u WAYLAND_DISPLAY "$QDLESS" -X "$DATA" 2>&1)
+rc=$?
+[ $rc -eq 1 ] && [ "$msg" = "qdless: -X needs a graphical display" ] && pass "x-needs-display" ||
+  fail "x-needs-display" "rc=$rc '$msg'"
+mkdir -p "$OUT/bin"
+cat >"$OUT/bin/qdless-gui" <<EOF2
+#!/bin/sh
+printf '%s\n' "\$@" > "$OUT/gui-args"
+EOF2
+chmod +x "$OUT/bin/qdless-gui"
+PATH="$OUT/bin:$PATH" DISPLAY=:99 "$QDLESS" -X -p Temperature "$DATA" >/dev/null 2>&1
+expected=$(printf '%s\n' -- "$QDLESS" -p Temperature "$DATA")
+[ "$(cat "$OUT/gui-args" 2>/dev/null)" = "$expected" ] && pass "x-execs-qdless-gui" ||
+  fail "x-execs-qdless-gui" "args: $(tr '\n' ' ' <"$OUT/gui-args" 2>/dev/null)"
+msg=$(PATH="$OUT/nonexistent" DISPLAY=:99 "$QDLESS" -X "$DATA" 2>&1)
+rc=$?
+[ $rc -eq 1 ] && [ "$msg" = "qdless: -X needs the smartmet-qdless-gui package" ] &&
+  pass "x-missing-gui" || fail "x-missing-gui" "rc=$rc '$msg'"
 
 echo "$failures failure(s)"
 [ "$failures" -eq 0 ]

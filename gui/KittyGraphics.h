@@ -57,6 +57,7 @@ class KittyGraphics
   KittyGraphics(VtScreen& screen, ImageStore& store);
   // `body` is the APC payload starting with 'G'. Returns reply bytes.
   std::string handleApc(std::string_view body);
+  std::size_t shmTransfers() const { return itsShmTransfers; }  // images read via t=s
 
  private:
   struct Command
@@ -82,5 +83,6 @@ class KittyGraphics
   bool itsInChunks = false;
   Command itsPending;      // keys of the first chunk of a chunked transfer
   std::string itsPayload;  // base64 accumulated over chunks
+  std::size_t itsShmTransfers = 0;
 };
 }  // namespace QdlessGui

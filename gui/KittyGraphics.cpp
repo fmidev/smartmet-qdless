@@ -271,7 +271,10 @@ std::string KittyGraphics::finish(const Command& cmd, const std::string& payload
   if (cmd.medium == 'd')
     raw = decodeBase64(payload);
   else if (cmd.medium == 's')
+  {
     raw = readShm(decodeBase64(payload), expected);
+    ++itsShmTransfers;
+  }
   else
     return reply(cmd, "EINVAL:unsupported medium");
   if (raw.size() < expected)
