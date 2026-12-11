@@ -121,5 +121,49 @@ rc=$?
 [ $rc -eq 1 ] && [ "$msg" = "qdless: -X needs the smartmet-qdless-gui package" ] &&
   pass "x-missing-gui" || fail "x-missing-gui" "rc=$rc '$msg'"
 
+# 7. Window mode under a headless Wayland compositor (skipped without weston)
+if command -v weston >/dev/null; then
+  export XDG_RUNTIME_DIR="$OUT/xdg"
+  mkdir -m 700 "$XDG_RUNTIME_DIR"
+  weston --backend=headless --socket=qdless-test --width=1920 --height=1200 \
+    >"$OUT/weston.log" 2>&1 &
+  weston_pid=$!
+  for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/qdless-test" ] && break; sleep 0.1; done
+  win() { env -u DISPLAY WAYLAND_DISPLAY=qdless-test GDK_BACKEND=wayland "$GUI" "$@"; }
+
+  report=$(win --size 1200x700 --selftest "$OUT/win.png" --keys "?,Esc" --report-images \
+    -- "$QDLESS" "$DATA" 2>&1 >/dev/null)
+  rc=$?
+  size=$(png_size "$OUT/win.png" 2>/dev/null)
+  [ $rc -eq 0 ] && [ "$size" = "1200x700" ] && pass "window-selftest" ||
+    fail "window-selftest" "rc=$rc size='$size' $(tr '\n' ' ' <<<"$report")"
+  if why=$(full_res_map <<<"$report" 2>&1); then
+    pass "window-full-res"
+  else
+    fail "window-full-res" "$why"
+  fi
+
+  win --size 1200x700 --selftest "$OUT/winr.png" --keys "resize:1000x600" \
+    -- "$QDLESS" "$DATA" >/dev/null 2>&1
+  size=$(png_size "$OUT/winr.png" 2>/dev/null)
+  [ "$size" = "1000x600" ] && pass "window-resize" || fail "window-resize" "got '$size'"
+
+  msg=$(win --selftest "$OUT/winx.png" -- /bin/sh -c 'exit 3' 2>&1)
+  rc=$?
+  [ $rc -eq 3 ] && grep -q "qdless exited with status 3" <<<"$msg" && pass "window-child-exit" ||
+    fail "window-child-exit" "rc=$rc '$msg'"
+
+  left=$(pgrep -f "^$QDLESS $DATA" | wc -l)
+  [ "$left" -eq 0 ] && pass "window-close-kills-child" ||
+    fail "window-close-kills-child" "$left qdless processes left"
+  leftover=$(ls /dev/shm 2>/dev/null | grep -c '^qdless-')
+  [ "$leftover" -eq 0 ] && pass "window-shm-no-leak" || fail "window-shm-no-leak" "$leftover left"
+
+  kill "$weston_pid" 2>/dev/null
+  wait "$weston_pid" 2>/dev/null
+else
+  echo "skip: weston not installed, window-mode checks not run"
+fi
+
 echo "$failures failure(s)"
 [ "$failures" -eq 0 ]

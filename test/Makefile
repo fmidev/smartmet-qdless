@@ -12,7 +12,7 @@ CFLAGS = -DUNIX -D_REENTRANT -O0 -g $(FLAGS)
 INCLUDES += -I../gui -I../include
 
 # GUI core sources that need neither GTK nor Pango
-CORE_SRCS = $(filter-out ../gui/main.cpp ../gui/GtkView.cpp ../gui/ScreenPainter.cpp, \
+CORE_SRCS = $(filter-out ../gui/main.cpp ../gui/GtkView.cpp ../gui/ScreenPainter.cpp ../gui/GdkKeys.cpp, \
                          $(wildcard ../gui/*.cpp))
 CORE_OBJS = $(patsubst ../gui/%.cpp,obj/%.o,$(CORE_SRCS))
 
@@ -35,7 +35,17 @@ obj/%.o: ../gui/%.cpp
 	@mkdir -p obj
 	$(CXX) $(CFLAGS) $(INCLUDES) -c -MD -MF $(@:.o=.d) -o $@ $<
 
-$(PROG): % : %.cpp $(CORE_OBJS)
+GTK_CFLAGS = $(shell pkg-config --cflags gtk+-3.0)
+GTK_LIBS = $(shell pkg-config --libs gtk+-3.0)
+
+obj/GdkKeys.o: ../gui/GdkKeys.cpp
+	@mkdir -p obj
+	$(CXX) $(CFLAGS) $(INCLUDES) $(GTK_CFLAGS) -c -MD -MF $(@:.o=.d) -o $@ $<
+
+GdkKeysTest: GdkKeysTest.cpp obj/GdkKeys.o $(CORE_OBJS)
+	$(CXX) $(CFLAGS) $(INCLUDES) $(GTK_CFLAGS) -o $@ $@.cpp obj/GdkKeys.o $(CORE_OBJS) $(LIBS) $(GTK_LIBS)
+
+$(filter-out GdkKeysTest,$(PROG)): % : %.cpp $(CORE_OBJS)
 	$(CXX) $(CFLAGS) $(INCLUDES) -o $@ $@.cpp $(CORE_OBJS) $(LIBS)
 
 -include obj/*.d

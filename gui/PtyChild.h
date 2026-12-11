@@ -38,8 +38,9 @@ class PtyChild
   std::string readAvailable();         // "" when nothing is pending
   void write(std::string_view bytes);  // buffered when the pty is full
   bool hasPendingWrite() const { return !itsPending.empty(); }
-  void flush();                   // retry buffered writes
-  std::optional<int> pollExit();  // exit status (128+signal when killed)
+  bool outputClosed() const { return itsClosed; }  // read saw EIO / EOF
+  void flush();                                    // retry buffered writes
+  std::optional<int> pollExit();                   // exit status (128+signal when killed)
 
  private:
   void removeShmFrames() const;
@@ -48,5 +49,6 @@ class PtyChild
   pid_t itsPid = -1;
   std::optional<int> itsExit;
   std::string itsPending;
+  bool itsClosed = false;
 };
 }  // namespace QdlessGui

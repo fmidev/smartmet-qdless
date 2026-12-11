@@ -8,6 +8,8 @@
 // Snapshot mode needs no display: it runs the child headlessly until its
 // output settles, optionally sends keys, and renders the screen to a PNG.
 
+#include "GdkKeys.h"
+#include "GtkView.h"
 #include "KeyEncoder.h"
 #include "PtyChild.h"
 #include "ScreenPainter.h"
@@ -18,21 +20,12 @@
 #include <chrono>
 #include <cstdio>
 #include <iostream>
-#include <map>
 #include <memory>
 #include <optional>
 #include <poll.h>
 #include <stdexcept>
 #include <string>
 #include <vector>
-
-namespace QdlessGui
-{
-int runWindow(const std::vector<std::string>& childArgv,
-              const std::string& fontDesc,
-              int initialW,
-              int initialH);
-}
 
 namespace
 {
@@ -41,6 +34,7 @@ using namespace QdlessGui;
 struct Options
 {
   std::string snapshot;
+  std::string selftest;
   std::string font = "Monospace 11";
   int width = 1600;
   int height = 900;
@@ -103,6 +97,8 @@ Options parseOptions(int argc, char** argv)
     }
     if (a == "--snapshot")
       o.snapshot = value("--snapshot");
+    else if (a == "--selftest")
+      o.selftest = value("--selftest");
     else if (a == "--font")
       o.font = value("--font");
     else if (a == "--size")
@@ -129,50 +125,6 @@ Options parseOptions(int argc, char** argv)
   if (o.child.empty())
     throw std::runtime_error("no command given after --");
   return o;
-}
-
-// Key names for --keys: a single character, or a named key
-std::optional<KeyEvent> keyByName(const std::string& name)
-{
-  static const std::map<std::string, Key> named = {
-      {"Enter", Key::Enter},   {"Esc", Key::Esc},
-      {"Tab", Key::Tab},       {"Backspace", Key::Backspace},
-      {"Up", Key::Up},         {"Down", Key::Down},
-      {"Left", Key::Left},     {"Right", Key::Right},
-      {"Home", Key::Home},     {"End", Key::End},
-      {"PageUp", Key::PageUp}, {"PageDown", Key::PageDown},
-      {"Insert", Key::Insert}, {"Delete", Key::Delete},
-      {"F1", Key::F1},         {"F2", Key::F2},
-      {"F3", Key::F3},         {"F4", Key::F4},
-      {"F5", Key::F5},         {"F6", Key::F6},
-      {"F7", Key::F7},         {"F8", Key::F8},
-      {"F9", Key::F9},         {"F10", Key::F10},
-      {"F11", Key::F11},       {"F12", Key::F12}};
-  KeyEvent ev;
-  if (name == "space")
-  {
-    ev.ch = U' ';
-    return ev;
-  }
-  if (name.size() == 1)
-  {
-    ev.ch = static_cast<unsigned char>(name[0]);
-    return ev;
-  }
-  const auto it = named.find(name);
-  if (it == named.end())
-    return std::nullopt;
-  ev.key = it->second;
-  return ev;
-}
-
-std::vector<std::pair<std::string, std::string>> childEnvironment()
-{
-  return {{"TERM", "xterm-256color"},
-          {"COLORTERM", "truecolor"},
-          {"ESCDELAY", "25"},
-          {"QDLESS_GUI", "1"},
-          {"QDLESS_KITTY_SHM", "1"}};
 }
 
 // Headless driver: child + terminal, pumped until the output settles
@@ -210,7 +162,7 @@ class Snapshot
       }
       else
       {
-        const auto ev = keyByName(k);
+        const auto ev = keyFromGdk(keyvalFromName(k), GdkModifierType(0));
         if (!ev)
           throw std::runtime_error(fmt::format("unknown key name '{}'", k));
         itsChild.write(encodeKey(*ev, itsTerm.parser.modes()));
@@ -219,17 +171,7 @@ class Snapshot
     }
     writePng();
     if (itsOpts.reportImages)
-    {
-      std::cerr << fmt::format("cell={}x{} grid={}x{}\n",
-                               itsMetrics.cellW,
-                               itsMetrics.cellH,
-                               itsTerm.screen.cols(),
-                               itsTerm.screen.rows());
-      std::cerr << fmt::format("shm-frames={}\n", itsTerm.kitty.shmTransfers());
-      for (int id : itsTerm.screen.referencedImageIds())
-        if (const Image* img = itsTerm.images.get(id))
-          std::cerr << fmt::format("image={}x{}\n", img->w, img->h);
-    }
+      std::cerr << imageReport(itsTerm);
     if (itsOpts.reportUnknown)
     {
       std::cerr << "unknown=" << itsTerm.parser.unknownCount() << '\n';
@@ -321,7 +263,16 @@ int main(int argc, char** argv)
       Snapshot snap(opts);
       return snap.run();
     }
-    return QdlessGui::runWindow(opts.child, opts.font, opts.width, opts.height);
+    WindowOptions w;
+    w.child = opts.child;
+    w.font = opts.font;
+    w.width = opts.width;
+    w.height = opts.height;
+    w.selftestPng = opts.selftest;
+    w.keys = opts.keys;
+    w.settleMs = opts.settleMs;
+    w.reportImages = opts.reportImages;
+    return runWindow(w);
   }
   catch (const std::exception& e)
   {

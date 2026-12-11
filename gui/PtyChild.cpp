@@ -6,10 +6,10 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <cerrno>
-#include <cstring>
 #include <chrono>
 #include <csignal>
 #include <cstdlib>
+#include <cstring>
 #include <dirent.h>
 #include <fcntl.h>
 #include <pty.h>
@@ -139,7 +139,9 @@ std::string PtyChild::readAvailable()
     }
     if (n < 0 && errno == EINTR)
       continue;
-    break;  // EAGAIN, or EIO once the child side is closed
+    if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK))
+      itsClosed = true;  // EIO once the child side is closed
+    break;
   }
   return out;
 }

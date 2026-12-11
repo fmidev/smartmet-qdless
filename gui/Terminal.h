@@ -7,6 +7,12 @@
 #include "VtParser.h"
 #include "VtScreen.h"
 
+#include <fmt/format.h>
+
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace QdlessGui
 {
 struct Terminal
@@ -28,4 +34,29 @@ struct Terminal
   KittyGraphics kitty;
   VtParser parser;
 };
+
+// Environment qdless-gui gives the qdless child
+inline std::vector<std::pair<std::string, std::string>> childEnvironment()
+{
+  return {{"TERM", "xterm-256color"},
+          {"COLORTERM", "truecolor"},
+          {"ESCDELAY", "25"},
+          {"QDLESS_GUI", "1"},
+          {"QDLESS_KITTY_SHM", "1"}};
+}
+
+// --report-images text: cell / grid size, shm transfer count, live images
+inline std::string imageReport(const Terminal& t)
+{
+  std::string out = fmt::format("cell={}x{} grid={}x{}\nshm-frames={}\n",
+                                t.screen.cellPxW(),
+                                t.screen.cellPxH(),
+                                t.screen.cols(),
+                                t.screen.rows(),
+                                t.kitty.shmTransfers());
+  for (int id : t.screen.referencedImageIds())
+    if (const Image* img = t.images.get(id))
+      out += fmt::format("image={}x{}\n", img->w, img->h);
+  return out;
+}
 }  // namespace QdlessGui
