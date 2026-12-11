@@ -3,6 +3,7 @@
 #include "GdkKeys.h"
 #include "KeyEncoder.h"
 #include "PtyChild.h"
+#include "QdlessGuiPointer.h"
 #include "ScreenPainter.h"
 #include "Terminal.h"
 
@@ -17,6 +18,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <unistd.h>
 
 namespace QdlessGui
 {
@@ -64,8 +66,13 @@ class Window
     const int rows = std::max(1, opts.height / itsMetrics.cellH);
     const int cols = std::max(1, opts.width / itsMetrics.cellW);
     itsTerm = std::make_unique<Terminal>(rows, cols, itsMetrics.cellW, itsMetrics.cellH);
-    itsChild = std::make_unique<PtyChild>(
-        opts.child, childEnvironment(), rows, cols, itsMetrics.cellW, itsMetrics.cellH);
+    auto env = childEnvironment();
+    itsPointerName = fmt::format("/qdless-ptr-{}", ::getpid());
+    itsPointer = Qdless::createGuiPointer(itsPointerName);
+    if (itsPointer != nullptr)
+      env.emplace_back("QDLESS_GUI_POINTER", itsPointerName);
+    itsChild =
+        std::make_unique<PtyChild>(opts.child, env, rows, cols, itsMetrics.cellW, itsMetrics.cellH);
 
     itsIoSource = g_unix_fd_add(itsChild->fd(), G_IO_IN, onChildOutput, this);
     itsTimer = g_timeout_add(50, onTick, this);
@@ -82,6 +89,8 @@ class Window
     if (itsTimer != 0)
       g_source_remove(itsTimer);
     itsChild.reset();  // SIGHUP / SIGKILL and shm cleanup
+    if (itsPointer != nullptr)
+      Qdless::destroyGuiPointer(itsPointer, itsPointerName);
     if (itsWindow != nullptr)
       gtk_widget_destroy(itsWindow);
   }
@@ -140,6 +149,12 @@ class Window
     ev.alt = (state & GDK_MOD1_MASK) != 0;
     ev.shift = (state & GDK_SHIFT_MASK) != 0;
     ev.anyButtonHeld = itsHeldButton >= 0;
+    // Publish the exact position before the report reaches the child
+    Qdless::writeGuiPointer(itsPointer,
+                            static_cast<int>(x * itsScale),
+                            static_cast<int>(y * itsScale),
+                            itsMetrics.cellW,
+                            itsMetrics.cellH);
     if (action == MouseAction::Motion && itsHeldButton >= 0)
       ev.button = itsHeldButton;
     if (const auto bytes = encodeMouse(ev, itsTerm->parser.modes()))
@@ -253,7 +268,15 @@ class Window
     const int col = cellFromPointer(ev->x, w->itsScale, w->itsMetrics.cellW);
     const int row = cellFromPointer(ev->y, w->itsScale, w->itsMetrics.cellH);
     if (col == w->itsLastMotionCol && row == w->itsLastMotionRow)
-      return TRUE;  // terminals report motion per cell
+    {
+      // Terminals report motion per cell; the exact position still moves
+      Qdless::writeGuiPointer(w->itsPointer,
+                              static_cast<int>(ev->x * w->itsScale),
+                              static_cast<int>(ev->y * w->itsScale),
+                              w->itsMetrics.cellW,
+                              w->itsMetrics.cellH);
+      return TRUE;
+    }
     w->itsLastMotionCol = col;
     w->itsLastMotionRow = row;
     w->mouse(MouseAction::Motion, 0, ev->x, ev->y, ev->state);
@@ -344,6 +367,8 @@ class Window
   int itsScale = 1;
   std::unique_ptr<Terminal> itsTerm;
   std::unique_ptr<PtyChild> itsChild;
+  std::string itsPointerName;
+  Qdless::GuiPointer* itsPointer = nullptr;
   guint itsIoSource = 0;
   guint itsTimer = 0;
   Clock::time_point itsLastOutput;

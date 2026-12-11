@@ -3,6 +3,7 @@
 #include "QdlessDataSource.h"
 #include "QdlessExitEffect.h"
 #include "QdlessExtrema.h"
+#include "QdlessGuiPointer.h"
 #include "QdlessMasalaSource.h"
 #include "QdlessMultiFileSource.h"
 #include "QdlessOdimVolumeSource.h"
@@ -45,6 +46,7 @@
 #include <stdexcept>
 #include <system_error>
 #include <termios.h>
+#include <tuple>
 #include <unistd.h>
 
 namespace Qdless
@@ -4385,14 +4387,27 @@ void App::setPanelLayout(PanelLayout layout)
   itsLastMessage = panelLayoutLabel(layout);
 }
 
+std::pair<double, double> App::preciseCell(int cellX, int cellY) const
+{
+  if (const auto p = readPointerCell(itsGuiPointer, cellY, cellX))
+    return *p;
+  return {cellX + 0.5, cellY + 0.5};
+}
+
 bool App::cellToViewport(const UI& ui, int cellX, int cellY, float& u, float& v) const
+{
+  const auto [x, y] = preciseCell(cellX, cellY);
+  return cellToViewport(ui, x, y, u, v);
+}
+
+bool App::cellToViewport(const UI& ui, double cellX, double cellY, float& u, float& v) const
 {
   const auto& l = ui.layout();
   if (cellX < l.map.col || cellX >= l.map.col + l.map.width || cellY < l.map.row ||
       cellY >= l.map.row + l.map.height || l.map.width <= 0 || l.map.height <= 0)
     return false;
-  const float relX = (static_cast<float>(cellX - l.map.col) + 0.5F) / l.map.width;
-  const float relY = (static_cast<float>(cellY - l.map.row) + 0.5F) / l.map.height;
+  const auto relX = static_cast<float>((cellX - l.map.col) / l.map.width);
+  const auto relY = static_cast<float>((cellY - l.map.row) / l.map.height);
   u = itsViewport.uMin + relX * (itsViewport.uMax - itsViewport.uMin);
   v = itsViewport.vMin + relY * (itsViewport.vMax - itsViewport.vMin);
   return true;
@@ -6076,6 +6091,7 @@ bool App::handleKey(int key, UI& ui, bool& quit)
         itsDragging = true;
         itsDragStartX = ev.x;
         itsDragStartY = ev.y;
+        std::tie(itsDragStartFX, itsDragStartFY) = preciseCell(ev.x, ev.y);
         return false;  // no redraw yet
       }
 
@@ -6115,11 +6131,13 @@ bool App::handleKey(int key, UI& ui, bool& quit)
           return true;
         }
         // Drag → pan. Negative because dragging the map content right means
-        // the viewport "looks" further left.
+        // the viewport "looks" further left. Fractional cells: under
+        // qdless-gui the pan follows the pointer to the pixel.
         if (l.map.width > 0 && l.map.height > 0)
         {
-          itsViewport.pan(-static_cast<float>(dx) / l.map.width,
-                          -static_cast<float>(dy) / l.map.height);
+          const auto [endX, endY] = preciseCell(ev.x, ev.y);
+          itsViewport.pan(-static_cast<float>((endX - itsDragStartFX) / l.map.width),
+                          -static_cast<float>((endY - itsDragStartFY) / l.map.height));
         }
         return true;
       }
@@ -9493,6 +9511,7 @@ int App::runInteractive()
   // briefly raw-modes stdin to read the DA1 / \e[16t / Kitty replies, then
   // restores it. No-op on non-tty contexts.
   itsCaps = probeTerminalCapabilities();
+  itsGuiPointer = attachGuiPointer();
 
   // Inside the qdless-gui window the whole point is full-resolution maps:
   // start in Kitty mode (the window's emulator always answers the probe).

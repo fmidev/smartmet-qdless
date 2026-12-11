@@ -6,7 +6,8 @@ These need a real desktop session and a person:
 
 - [ ] `qdless -X <file>` opens a window titled `qdless — <file>`; the map is
       pixel-sharp (no block glyphs) and fills the window.
-- [ ] Mouse: drag pans, wheel zooms at the cursor, click opens the time-series
+- [ ] Mouse: drag pans following the pointer to the pixel, wheel zoom keeps the
+      point under the pointer fixed (within a pixel), click opens the time-series
       probe, double-click zooms; the probe popup follows the click.
 - [ ] Popups (`?`, `p`, `l`, `g`, `/`, `M`) open over the map and close with
       Esc without delay.

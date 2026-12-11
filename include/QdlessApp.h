@@ -174,6 +174,7 @@ struct Viewport
 };
 
 class UI;  // forward
+struct GuiPointer;  // QdlessGuiPointer.h
 
 class App
 {
@@ -680,6 +681,14 @@ class App
   // Helpers for mouse handling.
   bool cellToLatLon(const UI& ui, int cellX, int cellY, double& lat, double& lon) const;
   bool cellToViewport(const UI& ui, int cellX, int cellY, float& u, float& v) const;
+  // Fractional cell coordinates (cell centre = x + 0.5)
+  bool cellToViewport(const UI& ui, double cellX, double cellY, float& u, float& v) const;
+  // Exact pointer position inside cell (cellX, cellY) when qdless-gui
+  // publishes one (pixel-precise mouse), otherwise the cell centre
+  std::pair<double, double> preciseCell(int cellX, int cellY) const;
+  const GuiPointer* itsGuiPointer = nullptr;  // from $QDLESS_GUI_POINTER
+  double itsDragStartFX = 0;  // fractional drag start for pixel-precise panning
+  double itsDragStartFY = 0;
   // Invert the cached globe projection: terminal cell -> (lat, lon) on the
   // sphere. Returns false when the click lands off the disc (empty space).
   bool globeCellToLatLon(int cellX, int cellY, double& lat, double& lon) const;
