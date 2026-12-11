@@ -18,7 +18,7 @@ grid-files into qdtools.
 ## Build commands
 
 ```bash
-make -j all          # Build the qdless binary
+make -j all          # Build qdless and qdless-gui
 make test            # Run test suite
 make format          # clang-format all source
 make clean           # Clean build artifacts
@@ -36,7 +36,42 @@ make install         # Install to $PREFIX/bin (default /usr/bin)
 - `data/cities1000.tsv` — GeoNames cities for the place-search popup
 - `scripts/wmsconf2palette.py` — manual conversion from wms-conf to palette JSON
 
-The Makefile builds a single binary; there is no shared library output.
+The Makefile builds two binaries, `qdless` and the `-X` window front end
+`qdless-gui` (`gui/`); there is no shared library output.
+
+## Graphical window (`-X`, `qdless-gui`)
+
+`qdless -X` execs `qdless-gui -- /proc/self/exe <args minus -X>`
+(`execGuiWindow` in `main/qdless.cpp`). `qdless-gui` is a separate binary in
+its own RPM subpackage (`smartmet-qdless-gui`) so the main package does not
+pull in GTK. It is a GTK3 + Cairo + Pango window containing a minimal
+terminal emulator that runs the unchanged qdless on a pty. qdless only
+notices through the environment: `QDLESS_GUI=1` makes it default to Kitty
+graphics, `QDLESS_KITTY_SHM=1` sends frames as POSIX shm objects
+(`/qdless-<pid>-<n>`, Kitty `t=s`) instead of base64, and
+`QDLESS_GUI_POINTER` names a shm seqlock with the pixel pointer position
+(`include/QdlessGuiPointer.h`, read through `App::preciseCell`).
+
+Pixel resolution in the other views comes from `App::rasterGrid()` (one
+sub-pixel per screen pixel in Kitty/Sixel mode) and `App::emitRaster()`.
+Block-glyph output must stay byte-identical: compare `--dump`, `--dump
+--globe` and `--dump --3d` before and after changing a renderer.
+
+`gui/` file map:
+
+- `VtScreen` cell grid, scrolling, alt screen, image tiles; `VtParser` the
+  escape-sequence state machine, modes and device replies
+- `KittyGraphics` Kitty APC commands and the image store; `Terminal.h` ties
+  them together and defines the child environment
+- `KeyEncoder` keys and mouse to xterm bytes; `GdkKeys` GDK to `KeyEvent`
+- `PtyChild` forkpty, resize, I/O, child cleanup (incl. leftover shm)
+- `Mosaic` block/sextant/braille glyphs as geometry (no font needed);
+  `ScreenPainter` paints the grid with Cairo/Pango
+- `GtkView` the window; `main.cpp` options and the headless `--snapshot`
+
+Tests: `test/*Test.cpp` unit tests, and `test/gui-snapshot.sh` which drives
+qdless through `qdless-gui --snapshot` and, under a headless weston, the real
+window (`--selftest`). `test/gui-manual.md` lists what needs a person.
 
 ## Browsing the "masala" forecast archive (`--catalog`)
 

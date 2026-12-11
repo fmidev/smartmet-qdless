@@ -205,6 +205,44 @@ blocks → **Kitty** graphics protocol → **Sixel** → blocks. qdless detects
 support at startup. In pixel mode the raster uses one sample per screen pixel,
 and every overlay, the probe and the twilight shadow keep working.
 
+### Graphical window (`-X`)
+
+`qdless -X <file>` opens qdless in its own window instead of the terminal.
+The window is a small built-in terminal that runs the normal qdless inside
+it, so every key, popup and view works exactly as in a terminal. The
+difference is resolution: the window always uses pixel graphics, and maps
+are drawn at the full resolution of the window.
+
+```bash
+qdless -X data.sqd
+qdless -X -p Temperature,Pressure data.sqd   # any other options as usual
+```
+
+- **Requirements**: the `smartmet-qdless-gui` package (GTK 3) and a
+  graphical display (`DISPLAY` or `WAYLAND_DISPLAY`). Over SSH, use
+  `ssh -X` or run qdless in a terminal instead.
+- **Full resolution**: the 2D map, the 3D point cloud, the 3D curtain and
+  the globe. Braille coastlines and borders become solid pixel lines there,
+  since glyphs would punch holes in the picture. Mouse zoom, pan and the
+  time-series probe follow the pointer to the exact pixel.
+- **Still text**: the status lines, popups, legends, the 2D cross-section
+  chart, sparklines and the exit effects. `s` still switches the map back to
+  block characters.
+- **Window size and font**: resize the window freely; the map follows. To
+  choose the font or the initial size, start the window program directly:
+  `qdless-gui --font "Monospace 14" --size 1600x1000 -- qdless data.sqd`.
+- `-X` cannot be combined with `--dump`, `--extrema`, `--list-exit-effects`
+  or `--help`, which write to the terminal.
+
+Error messages:
+
+| Message | Meaning |
+| --- | --- |
+| `qdless: -X needs a graphical display` | No `DISPLAY` / `WAYLAND_DISPLAY`. |
+| `qdless: -X needs the smartmet-qdless-gui package` | `qdless-gui` is not installed. |
+| `qdless: -X cannot be combined with --dump` | A terminal-only option was given. |
+| `qdless exited with status N` | qdless failed inside the window; the window closes. |
+
 ## 9. Place search
 
 ![searching for a place and probing it](images/search.webp)
@@ -746,6 +784,7 @@ qdless [options] --pg "<dsn>" [--schema <name>] [--table schema.name]
 
 | Option | Description |
 | --- | --- |
+| `-X`, `--x11` | Open in a graphical window at full resolution ([details](#graphical-window--x)) |
 | `-p`, `--param` | Parameter name; comma-separated for several panels |
 | `--layout` | `single`, `side` or `quad` (default: from `-p`) |
 | `-t`, `--time` | Start time index (0-based; `-1` = last) |

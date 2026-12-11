@@ -2,7 +2,7 @@
 %define RPMNAME smartmet-%{BINNAME}
 Summary: Interactive UTF-8 terminal viewer for SmartMet querydata
 Name: %{RPMNAME}
-Version: 26.12.4
+Version: 26.12.11
 Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Tools
@@ -28,7 +28,9 @@ BuildRequires: %{smartmet_boost}-devel
 BuildRequires: bzip2-devel
 BuildRequires: %{smartmet_fmt_devel}
 BuildRequires: gcc-c++
+BuildRequires: cairo-devel
 BuildRequires: gdal312-devel
+BuildRequires: gtk3-devel
 BuildRequires: hdf5-devel >= 1.8.12
 BuildRequires: jsoncpp-devel
 BuildRequires: libjpeg-devel
@@ -38,6 +40,7 @@ BuildRequires: make
 BuildRequires: ncurses-devel
 BuildRequires: netcdf-cxx4-devel
 BuildRequires: netcdf-devel >= 4.3.3.1
+BuildRequires: pango-devel
 BuildRequires: rpm-build
 BuildRequires: smartmet-library-calculator-devel >= 26.12.3
 BuildRequires: smartmet-library-gis-devel >= 26.12.3
@@ -88,6 +91,18 @@ a braille-sparkline graph, place search via GeoNames, lat/lon graticule,
 wind arrows for u/v components, PNG export, and cross-section views
 across pressure / height levels.
 
+%package gui
+Summary: GTK window front end for qdless (-X)
+Requires: %{name} = %{version}-%{release}
+Requires: cairo
+Requires: gtk3
+Requires: pango
+
+%description gui
+qdless-gui opens qdless in its own GTK window: "qdless -X <file>" runs
+qdless inside a built-in terminal emulator that shows the maps at the
+full resolution of the window instead of terminal character cells.
+
 %prep
 %setup -q -n %{RPMNAME}
 
@@ -112,7 +127,16 @@ make %{_smp_mflags}
 %{_datadir}/smartmet/qdless/kenney/*/*.png
 %{_datadir}/smartmet/qdless/cmu/*.bvh
 
+%files gui
+%defattr(0775,root,root,0775)
+%{_bindir}/qdless-gui
+
 %changelog
+* Fri Dec 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.11-1.fmi
+- New option -X opens qdless in its own window (smartmet-qdless-gui package)
+- Maps, 3D views, curtains and the globe are drawn at full window resolution in the window
+- Mouse zoom, pan and probing follow the pointer to the pixel in the window
+
 * Fri Dec 4 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.4-1.fmi
 - Repackaged due to grid-files ABI changes
 

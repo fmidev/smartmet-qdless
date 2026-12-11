@@ -39,7 +39,8 @@ covers every feature, view and key with screenshots and animations.
 - **Globe** view and a **twilight shadow** showing civil, nautical and
   astronomical twilight and night.
 - **Output**: PNG export, and a headless `--dump` for scripts and CI.
-  Terminals with Kitty or Sixel graphics get pixel output.
+  Terminals with Kitty or Sixel graphics get pixel output, and `qdless -X`
+  opens a window that draws maps at full window resolution.
 
 ## Usage
 
@@ -49,6 +50,7 @@ qdless -p Temperature,Pressure data.sqd # two panels side by side
 qdless --dir radar_frames/              # animate a directory of files
 qdless --catalog /masala/datasets       # browse a SmartMet/radon file store
 qdless --pg "host=db dbname=gis"        # browse PostGIS tables
+qdless -X data.sqd                      # open in a graphical window
 qdless --dump data.sqd                  # render one frame to stdout and exit
 ```
 
@@ -60,7 +62,7 @@ guide. `qdless --help` lists all options.
 ## Build
 
 ```bash
-make -j all          # build the qdless binary
+make -j all          # build qdless and the qdless-gui window front end
 make test            # run the test suite
 make rpm             # build RPM
 make install         # install to $PREFIX/bin (default /usr/bin)

@@ -99,6 +99,7 @@ mandir ?= $(PREFIX)/share/man
 install:
 	mkdir -p $(bindir)
 	$(INSTALL_PROG) qdless $(bindir)/qdless
+	$(INSTALL_PROG) qdless-gui $(bindir)/qdless-gui
 	mkdir -p $(datadir)/smartmet/qdless/palettes
 	$(INSTALL_DATA) cnf/qdless.conf $(datadir)/smartmet/qdless/qdless.conf
 	@for f in palettes/*.json; do \
