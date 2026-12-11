@@ -3,7 +3,7 @@
 Summary: Interactive UTF-8 terminal viewer for SmartMet querydata
 Name: %{RPMNAME}
 Version: 26.12.11
-Release: 1%{?dist}.fmi
+Release: 2%{?dist}.fmi
 License: MIT
 Group: Development/Tools
 URL: https://github.com/fmidev/smartmet-qdless
@@ -132,6 +132,10 @@ make %{_smp_mflags}
 %{_bindir}/qdless-gui
 
 %changelog
+* Fri Dec 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.11-2.fmi
+- Fixed qdless-gui build on RHEL 8 (std::filesystem needs -lstdc++fs with GCC 8)
+- qdless-gui cleans up when stopped with Ctrl-C or kill, and zoomed globe overlays are drawn into the image
+
 * Fri Dec 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.11-1.fmi
 - New option -X opens qdless in its own window (smartmet-qdless-gui package)
 - Maps, 3D views, curtains and the globe are drawn at full window resolution in the window
