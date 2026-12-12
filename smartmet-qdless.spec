@@ -2,8 +2,8 @@
 %define RPMNAME smartmet-%{BINNAME}
 Summary: Interactive UTF-8 terminal viewer for SmartMet querydata
 Name: %{RPMNAME}
-Version: 26.12.11
-Release: 2%{?dist}.fmi
+Version: 26.12.12
+Release: 1%{?dist}.fmi
 License: MIT
 Group: Development/Tools
 URL: https://github.com/fmidev/smartmet-qdless
@@ -44,7 +44,7 @@ BuildRequires: pango-devel
 BuildRequires: rpm-build
 BuildRequires: smartmet-library-calculator-devel >= 26.12.3
 BuildRequires: smartmet-library-gis-devel >= 26.12.3
-BuildRequires: smartmet-library-grid-files-devel >= 26.12.4
+BuildRequires: smartmet-library-grid-files-devel >= 26.12.12
 BuildRequires: smartmet-library-macgyver-devel >= 26.12.3
 BuildRequires: smartmet-library-newbase-devel >= 26.12.3
 BuildRequires: smartmet-library-smarttools-devel >= 26.12.3
@@ -73,7 +73,7 @@ Requires: netcdf >= 4.3.3.1
 Requires: netcdf-cxx4
 Requires: smartmet-library-calculator >= 26.12.3
 Requires: smartmet-library-gis >= 26.12.3
-Requires: smartmet-library-grid-files >= 26.12.4
+Requires: smartmet-library-grid-files >= 26.12.12
 Requires: smartmet-library-macgyver >= 26.12.3
 Requires: smartmet-library-newbase >= 26.12.3
 Requires: smartmet-library-smarttools >= 26.12.3
@@ -132,6 +132,9 @@ make %{_smp_mflags}
 %{_bindir}/qdless-gui
 
 %changelog
+* Sat Dec 12 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.12-1.fmi
+- Rebuilt against grid-files 26.12.12 (ABI change)
+
 * Fri Dec 11 2026 Mika Heiskanen <mika.heiskanen@fmi.fi> - 26.12.11-2.fmi
 - Fixed qdless-gui build on RHEL 8 (std::filesystem needs -lstdc++fs with GCC 8)
 - qdless-gui cleans up when stopped with Ctrl-C or kill, and zoomed globe overlays are drawn into the image
